@@ -12,8 +12,12 @@ SAE J300 (2015) kv100 bands used:
   Grade 50 : 16.3 <= kv100 < 21.9  cSt
   Grade 60 : 21.9 <= kv100          cSt
 
-The winter (W) grade is determined by CCS / MRV low-temperature measurements,
-which are not in the current dataset, so only the high-temp grade is mapped here.
+The winter (W) grade is determined by CCS / MRV low-temperature measurements.
+CCS/MRV are now extracted (ml-prep-phase1 Task 4/5: outputs/bo_low_temp.csv,
+property_long.csv), so the earlier note that they're "not in the current
+dataset" no longer holds -- but wiring them into winter-grade mapping is a
+methodology change to this module (SAE matching) and is Phase 2, pending
+the teammate's agreement; only the high-temp grade is mapped here for now.
 
 Public API
 ----------

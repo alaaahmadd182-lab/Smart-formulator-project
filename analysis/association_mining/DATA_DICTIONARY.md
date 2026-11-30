@@ -262,3 +262,34 @@ mismatches.** See `outputs/validation_report.md` for the full report.
 Nothing was changed in `Products_json` or any generated CSV to make this
 pass — per the task's rule, a mismatch would have been reported, not
 fixed.
+
+## Code step numbers vs. the master roadmap (Task 7)
+
+The code labels its own stages `Step N` in each module's docstring
+(`"Step 8 — SAE J300 grade mapping..."`, etc.). No master-roadmap document
+(the "steps 0 to 12" the task asked to map these onto) exists anywhere in
+this repository — I searched `README.md`, every `*.md` file, and the
+memory notes from earlier Part B sessions, and found only this
+module-internal numbering and Part A's separate `Task N` numbering (data
+policy tasks in `CLAUDE.md`/`docs/data_policy_mandatory_review/`, unrelated
+to these `Step N` labels). Rather than guess which master-roadmap step each
+code step corresponds to, the right-hand column below is a **TODO for the
+teammate** — only they (or whoever holds the roadmap) can fill it in.
+
+| Code step | Module(s) | What it does | Master roadmap step |
+|---|---|---|---|
+| 4 | `extractor.py` (superseded), `wide_tables.py`, `long_table.py`, `run_extraction.py`, `run_long_table.py`, `validate_outputs.py`, `run_validate.py` | Extract `Products_json` into structured CSV tables (wide + long format) and validate them | **TODO** |
+| 5 | `eda.py` | Exploratory data analysis | **TODO** |
+| 6 | `feature_engineer.py`, `run_feature_engineering.py` | Feature engineering transforms (unit normalisation, package-type canonicalisation, derived ratios) | **TODO** |
+| 7 | `similarity.py`, `run_similarity.py` | Pairwise cosine similarity + k-means clustering | **TODO** |
+| 8 | `sae_grader.py`, `run_compatibility.py` | SAE J300 grade mapping + base-oil/package compatibility pairing | **TODO** |
+| 9 | `scorer.py`, `run_ranking.py` | Formulation candidate scoring and ranking | **TODO** |
+| 10 | `association_miner.py`, `run_association.py` | Directed association rule mining | **TODO** |
+| 11 | `run_pipeline.py` | End-to-end runner for steps 4→6→7→8→9→10 | **TODO** |
+
+There is no code step 3 in `analysis/association_mining/` — `record_key.py`,
+`value_kind.py`, `unit_registry.py`, `sae_normalizer.py` and
+`config_loader.py` are utility modules supporting step 4, not steps of
+their own. If the master roadmap's step 3 is something upstream of this
+module (e.g. Part A's JSON database itself), that's also a question for
+whoever holds the roadmap, not something inferable from this code.

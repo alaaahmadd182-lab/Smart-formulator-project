@@ -1,6 +1,15 @@
 """
 Step 4 — Structured table extractor for Pipeline B.
 
+SUPERSEDED (ml-prep-phase1 Task 5): run_extraction.py now calls
+wide_tables.build_all() instead of extract_all() below, which is what
+actually produces bo_features.csv/ap_features.csv/ac_features.csv/
+treat_rate.csv/bo_low_temp.csv today. This module is kept only because its
+tests (test_extractor.py) still exercise it directly and
+test_wide_tables.py uses it as the byte-for-byte compatibility baseline for
+every column it used to produce; it's not used to generate any committed
+output anymore.
+
 Reads Products_json via group_by_product() and produces flat row dicts
 for three output tables:
   - base_oil     : one row per product, Tier 1-3 properties
@@ -409,8 +418,9 @@ def extract_all(products_root: pathlib.Path) -> dict[str, Any]:
                 if row:
                     ap_rows.append(row)
                 tr_rows.extend(extract_treat_rate_rows(group))
-            # additive_component: not yet extracted into a table (see Task 4/5);
-            # still counted in 'counts' below so the gap is visible, not silent.
+            # additive_component: this module never got an extraction branch
+            # for it (wide_tables.build_ac_features() does, as of Task 5);
+            # still counted in 'counts' below so the gap is visible here too.
         except Exception as exc:
             exceptions.append(GroupingException(
                 file=str(key), reason="extraction_error", details=str(exc),
