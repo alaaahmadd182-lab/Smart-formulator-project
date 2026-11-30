@@ -55,7 +55,7 @@
   "additive_component": [
     {"prefix": "function_primary",    "tier": 1, "field_path": "function.primary",    "kind": "text"},
     {"prefix": "function_secondary",  "tier": 1, "field_path": "function.secondary",  "kind": "text"},
-    {"prefix": "chemical_family",     "tier": 1, "field_path": "chemical_family",     "kind": "value_object"},
+    {"prefix": "chemical_family",     "tier": 1, "field_path": "chemical_family",     "kind": "text"},
     {"prefix": "active_content",      "tier": 1, "field_path": "active_content",      "kind": "value_object"},
     {"prefix": "treat_rate",          "tier": 1, "field_path": "treat_rate",           "kind": "value_object"},
     {"prefix": "tbn",                 "tier": 1, "field_path": "function_specific_markers.tbn", "kind": "value_object"},
@@ -63,10 +63,7 @@
     {"prefix": "mg",                  "tier": 1, "field_path": "function_specific_markers.mg",  "kind": "value_object"},
     {"prefix": "p",                   "tier": 1, "field_path": "function_specific_markers.p",   "kind": "value_object"},
     {"prefix": "zn",                  "tier": 1, "field_path": "function_specific_markers.zn",  "kind": "value_object"},
-    {"prefix": "mo",                  "tier": 1, "field_path": "function_specific_markers.mo",  "kind": "value_object", "target_unit": "wt.%"},
-    {"prefix": "active_polymer",      "tier": 2, "field_path": "active_polymer",      "kind": "value_object", "subtype": "VM"},
-    {"prefix": "shear_stability",     "tier": 2, "field_path": "shear_stability",     "kind": "value_object", "subtype": "VM"},
-    {"prefix": "thickening_response", "tier": 2, "field_path": "thickening_response", "kind": "value_object", "subtype": "VM"}
+    {"prefix": "mo",                  "tier": 1, "field_path": "function_specific_markers.mo",  "kind": "value_object", "target_unit": "wt.%"}
   ],
-  "_additive_component_note": "additive_component subtype blocks are NOT all the same tier (Task 4 correction): VM is Tier 2, PPD is Tier 3 (see class_registry.json). The list above covers Tier 1 (general) and Tier 2/VM fields observed in the 5 current component records (Task 0); no PPD-subtype product exists yet. Not yet extracted at all today -- Task 4/5 build ac_features.csv for the first time."
+  "_additive_component_note": "additive_component subtype blocks are NOT all the same tier (Task 4 correction): VM is Tier 2, PPD is Tier 3 (see class_registry.json). ac_features.csv (Task 5) currently covers Tier 1 (general block) only. Task 3's first draft of this list also wrongly included Tier 2/VM's active_polymer, shear_stability and thickening_response as simple 'value_object' fields -- reading both the VM template and the 2 real VM component files (Task 5) shows active_polymer is a nested object (wt_pct/carrier_identity/carrier_share_wt_pct) and shear_stability/thickening_response are each a LIST of entries with their own nested value object, not a flat value object. None of the three fit the generic text/value_object extractors, so they are left out of ac_features.csv rather than extracted wrong; they need their own nested/list-aware config entries in a future task. chemical_family is a text classification (e.g. a polymer family name), not a number, corrected from 'value_object' to 'text' for the same reason (Task 5)."
 }

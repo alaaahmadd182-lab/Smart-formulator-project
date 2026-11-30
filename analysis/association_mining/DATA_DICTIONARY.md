@@ -133,3 +133,93 @@ these, none fixed by this task (reporting only, per the task's own rule):
   template doesn't define these fields, but the data has them anyway.
 
 None of this is fixed here — it's surfaced for you/the teammate to review.
+
+## Wide tables (`bo_features.csv`, `ap_features.csv`, `ac_features.csv`, `wide_tables.py`, Task 5)
+
+`wide_tables.py` supersedes `extractor.py`'s `extract_base_oil()` /
+`extract_additive_package()` as the source of `bo_features.csv` /
+`ap_features.csv`, and adds `ac_features.csv` (additive_component) for the
+first time. `extractor.py` itself is untouched and still tested — it's just
+no longer wired into `run_extraction.py`.
+
+Every property's `(prefix, tier, field_path, kind, target_unit)` comes from
+`config/properties.json` (Task 3). For `"text"` and `"value_object"` kinds,
+one generic function per kind produces the columns — this is what replaces
+the old one-call-per-field code. A few fields (`"list"` and
+`"restriction_block"` kinds: SAE grades, performance claims,
+`treat_rate_matrix`, ccs/mrv, the two restriction blocks) still have their
+own field-shape-specific summarisation code, because "how many Reported SAE
+grades" isn't a generic value-object concept — but which field/tier each
+one reads is still named in `properties.json`, not hardcoded.
+
+**Column compatibility**: every column `extractor.py` produces keeps the
+exact same name and value for the exact same input, verified by
+`tests/test_wide_tables.py::TestMatchesExtractorOnRealData` running both
+over the real 264 products and diffing every column — except
+`specific_gravity*` for base oils (see the fix below, a deliberate value
+change). New columns are additive only: for every `text`/`value_object`
+property, `<prop>_status`, `<prop>_method`, `<prop>_temp_c`,
+`<prop>_source_file`, `<prop>_source_page`. No existing column was renamed
+or removed (checked by diffing the CSV header before/after this task).
+
+**Fixes/additions made** (per the task's own list):
+- **base-oil `specific_gravity` fix**: `extractor.py` read it from Tier 2,
+  where the template never puts it (confirmed in Task 0) — 0/181 covered.
+  `wide_tables.py` reads it from Tier 1 per `json_templates/`: now 87/181
+  `Reported`.
+- **`ccs`/`mrv`** (base oil): full detail is a new long-format table,
+  `bo_low_temp.csv` (one row per measurement, with its own
+  `test_temperature_c`; 392 rows for the real data: 49 products have CCS
+  data, 7 have MRV). The wide table only gets `ccs_count`/`mrv_count` —
+  a count of `Reported`/`Calculated` entries, which is lossless (no
+  measurement is collapsed into a possibly-misleading single number) and
+  is what's documented here.
+- **`cloud_point`, `wax_content`** (base oil, Tier 3): now have columns
+  (all `Missing` on the real data today, matching Task 0's finding — the
+  columns exist regardless of current coverage, per the task's permanent
+  rule to keep every property even at 0%).
+- **`kv40`, `specific_gravity`** (additive package, Tier 2): now extracted
+  (45/78 and 29/78 `Reported` respectively).
+- **`permitted_base_oils_restrictions`, `route_selector_restrictions`**
+  (additive package, Tier 1): added **as text** — a semicolon-joined
+  `key=v1,v2,...` string of each non-empty list sub-field (e.g.
+  `permitted_api_groups=Group II,Group III`), plus a `_status` column. Not
+  parsed into structured columns, per the task's "as text" instruction.
+
+**Known gap, not fixed in Task 5**: `required_co_components` and
+`published_formulations` (additive package, Tier 1) are still not in any
+wide table — only the restriction fields were in Task 5's explicit list.
+Both are genuinely long-format data (each entry nests its own value object
+or, for `published_formulations`, further lists), available today only via
+`property_long.csv`.
+
+**Properties.json correction found while building this** (Task 5): Task 3's
+first draft listed `additive_component` Tier 2/VM's `active_polymer`,
+`shear_stability` and `thickening_response` as flat `"value_object"`
+fields. Reading the VM template and the 2 real VM component files shows
+`active_polymer` is actually a nested object
+(`wt_pct`/`carrier_identity`/`carrier_share_wt_pct`), and
+`shear_stability`/`thickening_response` are each a **list** of entries with
+their own nested value object — none of which fit the generic
+text/value_object extractors. Rather than extract them wrong, they were
+removed from `properties.json` (`ac_features.csv` currently covers Tier 1
+general-block fields only); they need their own nested/list-aware config
+entries in a future task. `chemical_family` was also corrected from
+`"value_object"` to `"text"` (it's a classification string, e.g. a polymer
+family name, not a number).
+
+**Downstream pipeline**: `run_pipeline.py` (steps 4→6→7→8→9→10) was re-run
+against the rebuilt tables end to end and completes successfully (all 6
+steps `OK`, `run_pipeline.py --check` confirms every expected output file
+exists). Its outputs were not inspected for correctness or changed — per
+the task's instruction, only that the pipeline still runs was checked.
+
+**Before/after column counts** (real data, Task 5):
+
+| Table | Columns before | Columns after |
+|---|---|---|
+| `bo_features.csv` | 96 | 194 |
+| `ap_features.csv` | 116 | 229 |
+| `ac_features.csv` | (did not exist) | 126 |
+| `treat_rate.csv` | 11 | 13 |
+| `bo_low_temp.csv` | (did not exist) | 11 |
