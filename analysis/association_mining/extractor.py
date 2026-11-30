@@ -1,6 +1,15 @@
 """
 Step 4 — Structured table extractor for Pipeline B.
 
+SUPERSEDED (ml-prep-phase1 Task 5): run_extraction.py now calls
+wide_tables.build_all() instead of extract_all() below, which is what
+actually produces bo_features.csv/ap_features.csv/ac_features.csv/
+treat_rate.csv/bo_low_temp.csv today. This module is kept only because its
+tests (test_extractor.py) still exercise it directly and
+test_wide_tables.py uses it as the byte-for-byte compatibility baseline for
+every column it used to produce; it's not used to generate any committed
+output anymore.
+
 Reads Products_json via group_by_product() and produces flat row dicts
 for three output tables:
   - base_oil     : one row per product, Tier 1-3 properties
@@ -23,11 +32,15 @@ import pathlib
 from typing import Any
 
 from analysis.association_mining.record_key import (
-    TierGroup, group_by_product, strip_tier_suffix,
+    TierGroup, group_by_product, strip_tier_suffix, GroupingException,
 )
 from analysis.association_mining.value_kind import encode_value_object, EncodedValue
-from analysis.association_mining.unit_registry import normalize_unit, needs_conversion
+from analysis.association_mining.unit_registry import (
+    normalize_unit, needs_conversion, UnregisteredConversionError,
+    UNIT_KG_M3, UNIT_MASS_PCT,
+)
 from analysis.association_mining.sae_normalizer import normalize_grade
+from analysis.association_mining import config_loader
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -106,7 +119,13 @@ def _extract_density(
                 pass
     base[f"{prefix}_temp_c"] = temp
     # Flag when the printed unit needs a numerical conversion to reach kg/m³
-    base[f"{prefix}_needs_conv"] = needs_conversion(vo.get("unit") if vo else None)
+    raw_unit = vo.get("unit") if vo else None
+    try:
+        base[f"{prefix}_needs_conv"] = needs_conversion(raw_unit, UNIT_KG_M3)
+        base[f"{prefix}_conv_unresolved"] = False
+    except UnregisteredConversionError:
+        base[f"{prefix}_needs_conv"] = True
+        base[f"{prefix}_conv_unresolved"] = True
     return base
 
 
@@ -182,7 +201,7 @@ def extract_base_oil(group: TierGroup) -> dict[str, Any] | None:
     else:
         for col in ("density_t2", "density_t2_lb", "density_t2_ub", "density_t2_vk",
                     "density_t2_unit", "density_t2_src", "density_t2_conflict",
-                    "density_t2_temp_c", "density_t2_needs_conv"):
+                    "density_t2_temp_c", "density_t2_needs_conv", "density_t2_conv_unresolved"):
             row[col] = None
 
     # --- T3: sulfur, saturates, aromatics (cloud_point/wax_content excluded: 0% coverage) ---
@@ -197,7 +216,7 @@ def extract_base_oil(group: TierGroup) -> dict[str, Any] | None:
 # Additive package extractor
 # ---------------------------------------------------------------------------
 
-AP_ELEMENTS: list[str] = ["Ca", "Zn", "P", "N", "S", "Mg", "Mo", "B"]
+AP_ELEMENTS: list[str] = config_loader.element_list("additive_package")
 
 
 def extract_additive_package(group: TierGroup) -> dict[str, Any] | None:
@@ -264,11 +283,17 @@ def extract_additive_package(group: TierGroup) -> dict[str, Any] | None:
         # Flag Mo ppm unit (needs explicit conversion, not done silently)
         if el == "Mo" and vo:
             row["mo_unit_raw"] = vo.get("unit")
-            row["mo_needs_conv"] = needs_conversion(vo.get("unit"))
+            try:
+                row["mo_needs_conv"] = needs_conversion(vo.get("unit"), UNIT_MASS_PCT)
+                row["mo_conv_unresolved"] = False
+            except UnregisteredConversionError:
+                row["mo_needs_conv"] = True
+                row["mo_conv_unresolved"] = True
         else:
             if el == "Mo":
                 row["mo_unit_raw"] = None
                 row["mo_needs_conv"] = False
+                row["mo_conv_unresolved"] = False
 
     return row
 
@@ -360,23 +385,27 @@ def _extract_treat_rates(raw_list: list | None) -> list[dict]:
 # Main extraction entry point
 # ---------------------------------------------------------------------------
 
-def extract_all(products_root: pathlib.Path) -> dict[str, list[dict]]:
+def extract_all(products_root: pathlib.Path) -> dict[str, Any]:
     """
-    Scan Products_json and return three structured tables as lists of row dicts.
+    Scan Products_json and return three structured tables as lists of row dicts,
+    plus every exception hit while grouping or extracting (nothing is dropped
+    silently -- see record_key.group_by_product and GroupingException).
 
     Returns:
         {
             'base_oil':     [row, ...],  # one row per base oil product
             'additive_pkg': [row, ...],  # one row per additive package
             'treat_rate':   [row, ...],  # one row per (pkg × SAE grade × claim)
+            'exceptions':   [GroupingException, ...],  # grouping + extraction failures
+            'counts':       {material_class: {'files_found', 'products_grouped',
+                                               'products_extracted'}},
         }
     """
-    groups = group_by_product(products_root)
+    groups, exceptions = group_by_product(products_root)
 
     bo_rows:   list[dict] = []
     ap_rows:   list[dict] = []
     tr_rows:   list[dict] = []
-    errors:    list[str]  = []
 
     for key, group in sorted(groups.items(), key=lambda kv: str(kv[0])):
         try:
@@ -389,16 +418,47 @@ def extract_all(products_root: pathlib.Path) -> dict[str, list[dict]]:
                 if row:
                     ap_rows.append(row)
                 tr_rows.extend(extract_treat_rate_rows(group))
+            # additive_component: this module never got an extraction branch
+            # for it (wide_tables.build_ac_features() does, as of Task 5);
+            # still counted in 'counts' below so the gap is visible here too.
         except Exception as exc:
-            errors.append(f"{key}: {exc}")
+            exceptions.append(GroupingException(
+                file=str(key), reason="extraction_error", details=str(exc),
+            ))
 
-    if errors:
-        import warnings
-        for e in errors:
-            warnings.warn(f"[extractor] {e}")
+    files_found: dict[str, int] = {}
+    for json_file in products_root.rglob("*.json"):
+        rel_parts = json_file.relative_to(products_root).parts
+        if rel_parts:
+            files_found[rel_parts[0]] = files_found.get(rel_parts[0], 0) + 1
+
+    _CLASS_LABELS = {
+        "Base_oils_json": "base_oil",
+        "Additive_packages_json": "additive_package",
+        "Additive_components_json": "additive_component",
+    }
+    products_grouped: dict[str, int] = {}
+    for key in groups:
+        products_grouped[key.material_class] = products_grouped.get(key.material_class, 0) + 1
+
+    products_extracted = {
+        "base_oil": len(bo_rows),
+        "additive_package": len(ap_rows),
+        "additive_component": 0,
+    }
+
+    counts = {}
+    for folder, mat_class in _CLASS_LABELS.items():
+        counts[mat_class] = {
+            "files_found": files_found.get(folder, 0),
+            "products_grouped": products_grouped.get(mat_class, 0),
+            "products_extracted": products_extracted.get(mat_class, 0),
+        }
 
     return {
         "base_oil":     bo_rows,
         "additive_pkg": ap_rows,
         "treat_rate":   tr_rows,
+        "exceptions":   exceptions,
+        "counts":       counts,
     }

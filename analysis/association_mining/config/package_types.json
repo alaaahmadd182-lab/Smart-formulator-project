@@ -1,0 +1,27 @@
+{
+  "_comment": "Package-type classification vocabulary for Pipeline B (feature_engineer.py canon_pkg_type). Keyword order within a category does not matter; category order matters (first matching category wins when a string matches more than one), so this preserves the order hdeo, pceo, universal, gear, atf from the original hardcoded _PKG_KW dict in feature_engineer.py.",
+  "categories": ["hdeo", "pceo", "universal", "gear", "atf", "other", "missing"],
+  "keywords": {
+    "hdeo": [
+      "hdeo", "heavy duty", "heavy-duty", "hdd", "diesel engine",
+      "ci-4", "cj-4", "ck-4", "ch-4", "cf-4", "cf-2",
+      "ci4", "cj4", "ck4", "ch4", "cf4",
+      "heavy duty engine", "diesel"
+    ],
+    "pceo": [
+      "pceo", "passenger car", "gasoline engine", "petrol",
+      "api sl", "api sm", "api sn", "api sp",
+      "ilsac", "gf-", "passenger"
+    ],
+    "universal": [
+      "universal", "multi-purpose", "multipurpose",
+      "multifuel", "mixed fleet"
+    ],
+    "gear": ["gear", "gl-", "mt-1", "axle"],
+    "atf": ["atf", "automatic transmission", "dexron", "mercon", "cvt"]
+  },
+  "known_categories_for_scoring_reference_only": {
+    "_comment": "Mirrors scorer.py's _KNOWN_PKG_TYPES. scorer.py implements the Phase 2 composite score and is NOT wired to this config per the 2026-11-30 project decision (methodology changes there need the teammate's agreement first). Kept here so a drift check can compare the two; update both by hand if the categories ever change.",
+    "categories": ["hdeo", "pceo", "universal", "gear", "atf"]
+  }
+}

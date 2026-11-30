@@ -13,6 +13,8 @@ Separator variants ('-', '/', '') for multi-grades are all collapsed to '-'.
 
 import re
 
+from analysis.association_mining import config_loader
+
 # ---------------------------------------------------------------------------
 # Canonical grade names
 # ---------------------------------------------------------------------------
@@ -30,19 +32,8 @@ CAT_MULTI  = "multi-grade"
 CAT_MONO   = "mono-grade"
 CAT_UNKNOWN = None   # unrecognised string
 
-# Explicit overrides for strings the regex cannot parse
-_OVERRIDES: dict[str, str | None] = {
-    "Multi-grade":   CAT_MULTI,
-    "Multi":         CAT_MULTI,
-    "MULTI":         CAT_MULTI,
-    "multi-grades":  CAT_MULTI,
-    "Mono-grade":    CAT_MONO,
-    "Mono":          CAT_MONO,
-    "MONO":          CAT_MONO,
-    "mono-grades":   CAT_MONO,
-    "Mono grade":    CAT_MONO,
-    "all monogrades": CAT_MONO,
-}
+# Explicit overrides for strings the regex cannot parse (config/sae_grades.json)
+_OVERRIDES: dict[str, str | None] = config_loader.load_sae_grades()["normalizer_overrides"]
 
 
 def normalize_grade(raw: str | None) -> str | None:
@@ -88,11 +79,6 @@ def normalize_grades(raw_list: list[str | None]) -> list[str]:
 
 
 def canonical_grades() -> frozenset[str]:
-    """Return the set of all canonical grade strings inferred from observed data."""
-    observed = [
-        "15W-40", "10W-30", "10W-40", "20W-50", "15W-50",
-        "5W-30", "20W-40",
-        "40", "50", "30",
-        CAT_MULTI, CAT_MONO,
-    ]
-    return frozenset(observed)
+    """Return the set of all canonical grade strings inferred from observed data
+    (config/sae_grades.json 'observed_canonical_grades')."""
+    return frozenset(config_loader.load_sae_grades()["observed_canonical_grades"])

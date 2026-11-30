@@ -1,23 +1,40 @@
-Extraction completed in 0.4s
+Extraction completed in 0.7s
 Input:  C:\Users\User\FYP\Smart-formulator-project\Products_json
 Output: C:\Users\User\FYP\Smart-formulator-project\analysis\association_mining\outputs
 
-base_oil rows:      181
-additive_pkg rows:  78
-treat_rate rows:    242
+base_oil rows:            181
+additive_pkg rows:        78
+additive_component rows:  5
+treat_rate rows:          242
+bo_low_temp rows:         392
 
 --- Base oil column count ---
-  96 columns per row (sample: first row)
+  194 columns per row (sample: first row)
 
 --- Additive package column count ---
-  116 columns per row (sample: first row)
+  229 columns per row (sample: first row)
+
+--- Additive component column count ---
+  126 columns per row (sample: first row)
 
 --- Base oil coverage (non-null point values) ---
-  kv40:    166/181
-  vi:      113/181
-  density: 86/181
+  kv40:             166/181
+  vi:               113/181
+  density:          86/181
+  specific_gravity: 87/181
+  has ccs data:     49/181
+  has mrv data:     7/181
 
 --- Additive package coverage (non-null point values) ---
   tbn:               55/78
   ca:                57/78
+  kv40:              45/78
+  specific_gravity:  29/78
   has treat-rate:    72/78
+
+--- Per-class counts (files found / products grouped / products extracted) ---
+  base_oil             files_found=543  products_grouped=181  products_extracted=181
+  additive_package     files_found=156  products_grouped=78   products_extracted=78
+  additive_component   files_found=7    products_grouped=5    products_extracted=5
+
+Grouping/extraction exceptions: 0 (see C:\Users\User\FYP\Smart-formulator-project\analysis\association_mining\outputs\extraction_exceptions.csv)

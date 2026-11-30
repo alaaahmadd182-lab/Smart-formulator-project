@@ -1,0 +1,32 @@
+{
+  "_comment": "SAE grade vocabulary for Pipeline B. 'normalizer_overrides' and 'observed_canonical_grades' are wired into sae_normalizer.py (Step-pre-8 string normalization; not a Phase 2 methodology file). 'j300_ht_bands_reference_only' mirrors sae_grader.py's HT_BANDS for documentation/drift-checking only -- sae_grader.py is Phase 2 (SAE matching methodology) and is NOT wired to this config per the 2026-11-30 project decision; keep the two in sync by hand until the teammate agrees to Phase 2 changes.",
+  "normalizer_overrides": {
+    "Multi-grade": "multi-grade",
+    "Multi": "multi-grade",
+    "MULTI": "multi-grade",
+    "multi-grades": "multi-grade",
+    "Mono-grade": "mono-grade",
+    "Mono": "mono-grade",
+    "MONO": "mono-grade",
+    "mono-grades": "mono-grade",
+    "Mono grade": "mono-grade",
+    "all monogrades": "mono-grade"
+  },
+  "observed_canonical_grades": [
+    "15W-40", "10W-30", "10W-40", "20W-50", "15W-50",
+    "5W-30", "20W-40",
+    "40", "50", "30",
+    "multi-grade", "mono-grade"
+  ],
+  "j300_ht_bands_reference_only": {
+    "bands": [
+      ["20", 5.6, 9.3],
+      ["30", 9.3, 12.5],
+      ["40", 12.5, 16.3],
+      ["50", 16.3, 21.9],
+      ["60", 21.9, null]
+    ],
+    "unit": "cSt (kv100)",
+    "note": "null upper bound means no upper limit (kv100 >= 21.9)."
+  }
+}
