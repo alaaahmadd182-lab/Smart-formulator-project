@@ -19,6 +19,8 @@ import pathlib
 import json
 from dataclasses import dataclass, field
 
+from analysis.association_mining import config_loader
+
 
 # ---------------------------------------------------------------------------
 # ProductKey
@@ -27,7 +29,7 @@ from dataclasses import dataclass, field
 @dataclass(frozen=True)
 class ProductKey:
     """Stable identifier derived from folder path, independent of record_id."""
-    material_class: str    # 'base_oil', 'additive_package', 'additive_component'
+    material_class: str    # 'base_oil', 'additive_package', 'additive_component', ...
     supplier:       str    # folder name under Products_json/<Class>/
     product_id:     str    # innermost folder name
 
@@ -40,17 +42,23 @@ class ProductKey:
         return f"{self.material_class}::{self.supplier}/{self.product_id}"
 
 
-_CLASS_FOLDER: dict[str, str] = {
-    "base_oil":           "Base_oils_json",
-    "additive_package":   "Additive_packages_json",
-    "additive_component": "Additive_components_json",
-}
+# Class <-> folder maps, loaded from config/class_registry.json (see
+# config_loader.py). Adding a 4th material_class only needs a new entry in
+# that JSON file plus its json_templates/ file(s) -- nothing here needs to
+# change for the default (module-level) case.
+_CLASS_FOLDER: dict[str, str] = config_loader.class_folder_map()
+_FOLDER_CLASS: dict[str, str] = config_loader.folder_class_map()
 
 
-def key_from_path(json_path: pathlib.Path, root: pathlib.Path) -> ProductKey:
+def key_from_path(
+    json_path: pathlib.Path, root: pathlib.Path,
+    config_dir: pathlib.Path | str | None = None,
+) -> ProductKey:
     """Derive a ProductKey from the file path alone (no JSON read required).
 
-    *root* is the Products_json directory.
+    *root* is the Products_json directory. *config_dir* overrides the
+    class_registry.json location (used by tests to add a fake class without
+    touching the real config/).
     Path structure: <root>/<ClassFolder>/<supplier>/<product_id>/<file>.json
     """
     rel = json_path.relative_to(root)
@@ -58,7 +66,8 @@ def key_from_path(json_path: pathlib.Path, root: pathlib.Path) -> ProductKey:
     if len(parts) < 4:
         raise ValueError(f"Unexpected path depth: {json_path}")
     class_folder, supplier, product_id = parts[0], parts[1], parts[2]
-    mat_class = _FOLDER_CLASS.get(class_folder)
+    folder_class = _FOLDER_CLASS if config_dir is None else config_loader.folder_class_map(config_dir)
+    mat_class = folder_class.get(class_folder)
     if mat_class is None:
         raise ValueError(f"Unrecognised class folder: {class_folder!r}")
     return ProductKey(
@@ -66,9 +75,6 @@ def key_from_path(json_path: pathlib.Path, root: pathlib.Path) -> ProductKey:
         supplier=supplier,
         product_id=product_id,
     )
-
-
-_FOLDER_CLASS: dict[str, str] = {v: k for k, v in _CLASS_FOLDER.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -126,6 +132,7 @@ class StrictGroupingError(RuntimeError):
 
 def group_by_product(
     root: pathlib.Path, strict: bool = False,
+    config_dir: pathlib.Path | str | None = None,
 ) -> tuple[dict[ProductKey, TierGroup], list[GroupingException]]:
     """Scan Products_json and return one TierGroup per unique product folder.
 
@@ -137,9 +144,14 @@ def group_by_product(
     being silently dropped or silently overwritten; the first file seen for
     a given (product, tier) is kept. If strict=True, raises
     StrictGroupingError when *exceptions* is non-empty.
+
+    *config_dir* overrides the class_registry.json location (used by tests
+    to prove a 4th material_class needs only a config entry, no code
+    change); the default (None) uses config/class_registry.json.
     """
     groups: dict[ProductKey, TierGroup] = {}
     exceptions: list[GroupingException] = []
+    folder_class = _FOLDER_CLASS if config_dir is None else config_loader.folder_class_map(config_dir)
 
     for json_file in sorted(root.rglob("*.json")):
         rel = json_file.relative_to(root)
@@ -153,7 +165,7 @@ def group_by_product(
             continue
 
         class_folder = parts[0]
-        mat_class = _FOLDER_CLASS.get(class_folder)
+        mat_class = folder_class.get(class_folder)
         if mat_class is None:
             exceptions.append(GroupingException(
                 file=str(json_file), reason="unknown_class_folder",

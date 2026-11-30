@@ -19,6 +19,7 @@ from __future__ import annotations
 from analysis.association_mining.unit_registry import (
     convert_value, UNIT_KG_M3, UNIT_MASS_PCT, UNIT_PPM,
 )
+from analysis.association_mining import config_loader
 
 # ---------------------------------------------------------------------------
 # API group ordinal encoding
@@ -37,27 +38,11 @@ API_GROUP_ORD: dict[str, float] = {
 # Package type canonical categories
 # ---------------------------------------------------------------------------
 
+_pkg_types_cfg = config_loader.load_package_types()
 _PKG_KW: dict[str, tuple[str, ...]] = {
-    "hdeo": (
-        "hdeo", "heavy duty", "heavy-duty", "hdd", "diesel engine",
-        "ci-4", "cj-4", "ck-4", "ch-4", "cf-4", "cf-2",
-        "ci4", "cj4", "ck4", "ch4", "cf4",
-        "heavy duty engine", "diesel",
-    ),
-    "pceo": (
-        "pceo", "passenger car", "gasoline engine", "petrol",
-        "api sl", "api sm", "api sn", "api sp",
-        "ilsac", "gf-", "passenger",
-    ),
-    "universal": (
-        "universal", "multi-purpose", "multipurpose",
-        "multifuel", "mixed fleet",
-    ),
-    "gear": ("gear", "gl-", "mt-1", "axle"),
-    "atf": ("atf", "automatic transmission", "dexron", "mercon", "cvt"),
+    cat: tuple(kws) for cat, kws in _pkg_types_cfg["keywords"].items()
 }
-
-PKG_CATEGORIES = ("hdeo", "pceo", "universal", "gear", "atf", "other", "missing")
+PKG_CATEGORIES = tuple(_pkg_types_cfg["categories"])
 
 
 def canon_pkg_type(raw: str | None) -> str:

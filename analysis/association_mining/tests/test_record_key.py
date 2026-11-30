@@ -254,6 +254,53 @@ class TestGroupByProductExceptions:
 
 
 # ---------------------------------------------------------------------------
+# Config-driven extensibility: a 4th material_class needs only a config
+# entry (plus its template, in real use), no code change.
+# ---------------------------------------------------------------------------
+
+class TestFourthClassExtensibility:
+    def test_fake_fourth_class_groups_via_config_alone(self, tmp_path):
+        config_dir = tmp_path / "fake_config"
+        config_dir.mkdir()
+        (config_dir / "class_registry.json").write_text(json.dumps({
+            "base_oil": {"folder": "Base_oils_json"},
+            "corrosion_inhibitor": {"folder": "Corrosion_inhibitors_json"},
+        }), encoding="utf-8")
+
+        root = tmp_path / "Products_json"
+        ci_dir = root / "Corrosion_inhibitors_json" / "FakeSup" / "CI_001"
+        ci_dir.mkdir(parents=True)
+        (ci_dir / "general.json").write_text(json.dumps({
+            "material_class": "corrosion_inhibitor", "tier": 1, "fields": {},
+        }), encoding="utf-8")
+
+        groups, exceptions = group_by_product(root, config_dir=config_dir)
+        assert exceptions == []
+        ci_key = ProductKey("corrosion_inhibitor", "FakeSup", "CI_001")
+        assert ci_key in groups
+        assert set(groups[ci_key].tiers.keys()) == {1}
+
+    def test_without_the_config_entry_the_same_folder_is_unknown(self, tmp_path):
+        config_dir = tmp_path / "fake_config"
+        config_dir.mkdir()
+        (config_dir / "class_registry.json").write_text(json.dumps({
+            "base_oil": {"folder": "Base_oils_json"},
+        }), encoding="utf-8")
+
+        root = tmp_path / "Products_json"
+        ci_dir = root / "Corrosion_inhibitors_json" / "FakeSup" / "CI_001"
+        ci_dir.mkdir(parents=True)
+        (ci_dir / "general.json").write_text(json.dumps({
+            "material_class": "corrosion_inhibitor", "tier": 1, "fields": {},
+        }), encoding="utf-8")
+
+        groups, exceptions = group_by_product(root, config_dir=config_dir)
+        assert groups == {}
+        assert len(exceptions) == 1
+        assert exceptions[0].reason == "unknown_class_folder"
+
+
+# ---------------------------------------------------------------------------
 # strip_tier_suffix
 # ---------------------------------------------------------------------------
 

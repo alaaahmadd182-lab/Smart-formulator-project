@@ -31,6 +31,7 @@ from analysis.association_mining.unit_registry import (
     UNIT_KG_M3, UNIT_MASS_PCT,
 )
 from analysis.association_mining.sae_normalizer import normalize_grade
+from analysis.association_mining import config_loader
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -206,7 +207,7 @@ def extract_base_oil(group: TierGroup) -> dict[str, Any] | None:
 # Additive package extractor
 # ---------------------------------------------------------------------------
 
-AP_ELEMENTS: list[str] = ["Ca", "Zn", "P", "N", "S", "Mg", "Mo", "B"]
+AP_ELEMENTS: list[str] = config_loader.element_list("additive_package")
 
 
 def extract_additive_package(group: TierGroup) -> dict[str, Any] | None:

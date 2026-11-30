@@ -1,0 +1,8 @@
+{
+  "_comment": "Element profile extracted from additive_package Tier 2 'elements' block (json_templates/additive_package_tier2_numeric_contribution.json). Order matters only for column ordering in the wide table, not for correctness. Loaded by extractor.py (replaces the old hardcoded AP_ELEMENTS list).",
+  "additive_package": {
+    "tier": 2,
+    "field_path": "elements",
+    "elements": ["Ca", "Zn", "P", "N", "S", "Mg", "Mo", "B"]
+  }
+}

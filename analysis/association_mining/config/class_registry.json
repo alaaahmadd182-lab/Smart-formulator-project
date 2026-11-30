@@ -1,0 +1,54 @@
+{
+  "_comment": "Material class registry for Pipeline B. Maps each material_class to its Products_json folder name, its json_templates/ file(s), and its tier scheme. Code should read material_class/tier from inside each JSON (CLAUDE.md 'Known inconsistencies'), never from the filename. See record_key.py, which loads this file.",
+  "base_oil": {
+    "folder": "Base_oils_json",
+    "tier_scheme": "integer",
+    "tiers": {
+      "1": {
+        "label": "Blocking",
+        "template": "base_oil_tier1_blocking.json"
+      },
+      "2": {
+        "label": "Verification",
+        "template": "base_oil_tier2_verification.json"
+      },
+      "3": {
+        "label": "Substitution",
+        "template": "base_oil_tier3_substitution.json"
+      }
+    }
+  },
+  "additive_package": {
+    "folder": "Additive_packages_json",
+    "tier_scheme": "integer",
+    "tiers": {
+      "1": {
+        "label": "Route-defining",
+        "template": "additive_package_tier1_route_defining.json"
+      },
+      "2": {
+        "label": "Numeric contribution",
+        "template": "additive_package_tier2_numeric_contribution.json"
+      }
+    }
+  },
+  "additive_component": {
+    "folder": "Additive_components_json",
+    "tier_scheme": "integer",
+    "_comment": "Components store tier as an integer (1 or 2), NOT letters A/B/C/X as originally assumed -- verified against the 5 real component JSONs in Task 0 (2026-11-30). component_subtype ('VM', 'PPD', or null) is a separate top-level key, not the tier; tier 2's template depends on it.",
+    "subtype_field": "component_subtype",
+    "tiers": {
+      "1": {
+        "label": "General block (every component)",
+        "template": "additive_component_all_general.json"
+      },
+      "2": {
+        "label": "Subtype block (adds to the general block)",
+        "templates_by_subtype": {
+          "VM": "additive_component_vm.json",
+          "PPD": "additive_component_ppd.json"
+        }
+      }
+    }
+  }
+}

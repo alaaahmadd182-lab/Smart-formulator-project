@@ -1,0 +1,12 @@
+{
+  "_comment": "Mirrors association_miner.py's TBN_LOW_MAX / TBN_HIGH_MIN thresholds for documentation/drift-checking only. association_miner.py implements the Phase 2 association-mining methodology and is NOT wired to this config per the 2026-11-30 project decision (methodology changes there need the teammate's agreement first). Keep the two in sync by hand until then.",
+  "reference_only": true,
+  "tbn_low_max": 70.0,
+  "tbn_high_min": 100.0,
+  "bands": {
+    "tbn_low":  "tbn < tbn_low_max",
+    "tbn_med":  "tbn_low_max <= tbn <= tbn_high_min",
+    "tbn_high": "tbn > tbn_high_min",
+    "tbn_unk":  "tbn missing/unparseable"
+  }
+}
