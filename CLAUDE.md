@@ -97,6 +97,7 @@ Manual + Data to share.zip         Source documents (PDF/JPG datasheets, ~90 MB)
 ## Historical generators (do not run against the current data)
 - `tools/corrections_2026-10-31/`, `tools/integration_2026-10-24/`, `tools/audit/original_2026-10-27_to_30/` and `tools/audit/review_2026-11-02/` (report generators) rebuild superseded values or the v5 audit snapshot; several hard-code the main checkout path. See `docs/data_policy_mandatory_review/implementation_plan.md`, section 1.
 - Workstream B (association mining) owns `analysis/association_mining/`; do not edit it from this workstream.
+- `analysis/association_mining/` tests run with `pytest analysis/association_mining` (not `python -m unittest discover`, which only finds a subset of the test files and can report OK while pytest reports a failure).
 
 ## Working conventions
 - Environment: Windows, VS Code, Python 3.

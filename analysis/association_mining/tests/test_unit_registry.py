@@ -1,7 +1,8 @@
 import pytest
 from analysis.association_mining.unit_registry import (
     normalize_unit, needs_conversion, convert_value, is_informational,
-    unit_family, UNIT_VISCOSITY, UNIT_MASS_PCT, UNIT_KG_M3, UNIT_PPM, UNIT_TEMP_C,
+    unit_family, UnregisteredConversionError,
+    UNIT_VISCOSITY, UNIT_MASS_PCT, UNIT_KG_M3, UNIT_PPM, UNIT_TEMP_C,
 )
 
 
@@ -46,16 +47,35 @@ class TestNormalizeUnit:
 
 class TestNeedsConversion:
     def test_density_g_cm3_needs_conversion(self):
-        assert needs_conversion("g/cm3")
+        assert needs_conversion("g/cm3", UNIT_KG_M3)
+
+    def test_density_g_cm3_superscript_needs_conversion(self):
+        assert needs_conversion("g/cm³", UNIT_KG_M3)
 
     def test_density_kg_l_needs_conversion(self):
-        assert needs_conversion("kg/L")
+        assert needs_conversion("kg/L", UNIT_KG_M3)
 
     def test_viscosity_does_not_need_conversion(self):
-        assert not needs_conversion("cSt")
+        assert not needs_conversion("cSt", UNIT_VISCOSITY)
 
     def test_wt_pct_does_not_need_conversion(self):
-        assert not needs_conversion("wt.%")
+        assert not needs_conversion("wt.%", UNIT_MASS_PCT)
+
+    def test_none_does_not_need_conversion(self):
+        assert not needs_conversion(None, UNIT_KG_M3)
+
+    def test_ppm_to_wt_pct_needs_conversion(self):
+        assert needs_conversion("ppm", UNIT_MASS_PCT)
+
+    def test_unregistered_pair_is_flagged_not_false(self):
+        # 'relative density' differs from kg/m³ but has no registered factor
+        # (it's a dimensionless ratio) -- must be flagged, not silently False.
+        with pytest.raises(UnregisteredConversionError):
+            needs_conversion("relative density", UNIT_KG_M3)
+
+    def test_unknown_unit_differing_from_target_is_flagged(self):
+        with pytest.raises(UnregisteredConversionError):
+            needs_conversion("furlongs/fortnight", UNIT_KG_M3)
 
 
 class TestConvertValue:

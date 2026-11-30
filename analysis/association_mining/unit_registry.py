@@ -111,12 +111,39 @@ def normalize_unit(raw: str | None) -> str | None:
     return result  # may be None for 'not printed'
 
 
-def needs_conversion(raw: str | None) -> bool:
-    """True when *raw* has a registered numerical conversion rule."""
+class UnregisteredConversionError(ValueError):
+    """Raised by needs_conversion() when the canonical source unit differs from
+    the target unit but no CONVERSION_RULES entry connects them.
+
+    This is an explicit flag for review, not a silent "no conversion needed"
+    False: the value genuinely needs converting, but Pipeline B has no rule to
+    do it yet (e.g. 'relative density' -> kg/m³, a dimensionless ratio with no
+    registered factor).
+    """
+
+
+def needs_conversion(raw: str | None, target: str) -> bool:
+    """True only if canon(raw) != target AND a rule from canon(raw) to target exists.
+
+    *target* is the canonical unit the caller wants the value in (e.g.
+    UNIT_KG_M3, UNIT_MASS_PCT). Returns False when raw is None or already
+    equals target. Raises UnregisteredConversionError when raw differs from
+    target but no registered rule can bridge them -- callers must catch this
+    and record the mismatch as an unresolved flag rather than treating it as
+    "no conversion needed".
+    """
     if raw is None:
         return False
     canon = normalize_unit(raw)
-    return any(r[0] == (canon if canon else raw) for r in CONVERSION_RULES)
+    src = canon if canon is not None else raw
+    if src == target:
+        return False
+    if any(r[0] == src and r[1] == target for r in CONVERSION_RULES):
+        return True
+    raise UnregisteredConversionError(
+        f"{raw!r} (canonical {src!r}) differs from target {target!r} "
+        "but no conversion rule is registered"
+    )
 
 
 def convert_value(value: float | int, from_unit: str, to_unit: str) -> float:

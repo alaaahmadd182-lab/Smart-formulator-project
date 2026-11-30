@@ -26,7 +26,10 @@ from analysis.association_mining.record_key import (
     TierGroup, group_by_product, strip_tier_suffix,
 )
 from analysis.association_mining.value_kind import encode_value_object, EncodedValue
-from analysis.association_mining.unit_registry import normalize_unit, needs_conversion
+from analysis.association_mining.unit_registry import (
+    normalize_unit, needs_conversion, UnregisteredConversionError,
+    UNIT_KG_M3, UNIT_MASS_PCT,
+)
 from analysis.association_mining.sae_normalizer import normalize_grade
 
 # ---------------------------------------------------------------------------
@@ -106,7 +109,13 @@ def _extract_density(
                 pass
     base[f"{prefix}_temp_c"] = temp
     # Flag when the printed unit needs a numerical conversion to reach kg/m³
-    base[f"{prefix}_needs_conv"] = needs_conversion(vo.get("unit") if vo else None)
+    raw_unit = vo.get("unit") if vo else None
+    try:
+        base[f"{prefix}_needs_conv"] = needs_conversion(raw_unit, UNIT_KG_M3)
+        base[f"{prefix}_conv_unresolved"] = False
+    except UnregisteredConversionError:
+        base[f"{prefix}_needs_conv"] = True
+        base[f"{prefix}_conv_unresolved"] = True
     return base
 
 
@@ -182,7 +191,7 @@ def extract_base_oil(group: TierGroup) -> dict[str, Any] | None:
     else:
         for col in ("density_t2", "density_t2_lb", "density_t2_ub", "density_t2_vk",
                     "density_t2_unit", "density_t2_src", "density_t2_conflict",
-                    "density_t2_temp_c", "density_t2_needs_conv"):
+                    "density_t2_temp_c", "density_t2_needs_conv", "density_t2_conv_unresolved"):
             row[col] = None
 
     # --- T3: sulfur, saturates, aromatics (cloud_point/wax_content excluded: 0% coverage) ---
@@ -264,11 +273,17 @@ def extract_additive_package(group: TierGroup) -> dict[str, Any] | None:
         # Flag Mo ppm unit (needs explicit conversion, not done silently)
         if el == "Mo" and vo:
             row["mo_unit_raw"] = vo.get("unit")
-            row["mo_needs_conv"] = needs_conversion(vo.get("unit"))
+            try:
+                row["mo_needs_conv"] = needs_conversion(vo.get("unit"), UNIT_MASS_PCT)
+                row["mo_conv_unresolved"] = False
+            except UnregisteredConversionError:
+                row["mo_needs_conv"] = True
+                row["mo_conv_unresolved"] = True
         else:
             if el == "Mo":
                 row["mo_unit_raw"] = None
                 row["mo_needs_conv"] = False
+                row["mo_conv_unresolved"] = False
 
     return row
 
