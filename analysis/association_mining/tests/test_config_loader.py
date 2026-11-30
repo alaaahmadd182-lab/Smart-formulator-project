@@ -21,6 +21,17 @@ class TestRealConfigLoadsCleanly:
         m = config_loader.class_folder_map()
         assert m["additive_component"] == "Additive_components_json"
 
+    def test_additive_component_vm_and_ppd_are_different_tiers(self):
+        """Task 4 correction (2026-11-30): additive_component_vm.json declares
+        tier=2, additive_component_ppd.json declares tier=3 -- they do NOT
+        share one tier number, unlike the first (wrong) Task 3 draft."""
+        registry = config_loader.load_class_registry()
+        tiers = registry["additive_component"]["tiers"]
+        assert tiers["2"]["subtype"] == "VM"
+        assert tiers["2"]["template"] == "additive_component_vm.json"
+        assert tiers["3"]["subtype"] == "PPD"
+        assert tiers["3"]["template"] == "additive_component_ppd.json"
+
     def test_folder_class_map_is_inverse(self):
         assert config_loader.folder_class_map()["Base_oils_json"] == "base_oil"
 
@@ -47,6 +58,24 @@ class TestRealConfigLoadsCleanly:
         b = config_loader.load_tbn_bands()
         assert b["tbn_low_max"] == 70.0
         assert b["tbn_high_min"] == 100.0
+
+    def test_every_registry_tier_matches_its_own_template_file(self):
+        """Catches drift between class_registry.json's declared tier number
+        and the tier the referenced json_templates/ file actually declares
+        (this is exactly the check that would have caught the VM=2/PPD=3
+        mismatch fixed in Task 4)."""
+        templates_dir = pathlib.Path(__file__).resolve().parents[3] / "json_templates"
+        registry = config_loader.load_class_registry()
+        for mat_class, entry in registry.items():
+            for tier_str, tier_entry in entry.get("tiers", {}).items():
+                template_name = tier_entry.get("template")
+                if template_name is None:
+                    continue  # e.g. a 'templates_by_subtype' style entry
+                template = json.loads((templates_dir / template_name).read_text(encoding="utf-8"))
+                assert template["tier"] == int(tier_str), (
+                    f"{mat_class} tier {tier_str} points at {template_name}, "
+                    f"which declares tier={template['tier']}"
+                )
 
 
 # ---------------------------------------------------------------------------

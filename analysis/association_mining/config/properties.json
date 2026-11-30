@@ -68,5 +68,5 @@
     {"prefix": "shear_stability",     "tier": 2, "field_path": "shear_stability",     "kind": "value_object", "subtype": "VM"},
     {"prefix": "thickening_response", "tier": 2, "field_path": "thickening_response", "kind": "value_object", "subtype": "VM"}
   ],
-  "_additive_component_note": "additive_component Tier 2 fields vary by component_subtype (VM vs PPD); the list above covers the VM subtype fields observed in the 5 current component records (Task 0). Not yet extracted at all today -- Task 4/5 build ac_features.csv for the first time."
+  "_additive_component_note": "additive_component subtype blocks are NOT all the same tier (Task 4 correction): VM is Tier 2, PPD is Tier 3 (see class_registry.json). The list above covers Tier 1 (general) and Tier 2/VM fields observed in the 5 current component records (Task 0); no PPD-subtype product exists yet. Not yet extracted at all today -- Task 4/5 build ac_features.csv for the first time."
 }

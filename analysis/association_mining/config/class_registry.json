@@ -35,7 +35,7 @@
   "additive_component": {
     "folder": "Additive_components_json",
     "tier_scheme": "integer",
-    "_comment": "Components store tier as an integer (1 or 2), NOT letters A/B/C/X as originally assumed -- verified against the 5 real component JSONs in Task 0 (2026-11-30). component_subtype ('VM', 'PPD', or null) is a separate top-level key, not the tier; tier 2's template depends on it.",
+    "_comment": "Components store tier as an integer, NOT letters A/B/C/X as originally assumed -- verified against the 5 real component JSONs in Task 0 (2026-11-30). component_subtype ('VM', 'PPD', or null) is a separate top-level key, not the tier. Correction made in Task 4 (2026-11-30): the VM and PPD subtype templates do NOT share one tier number -- additive_component_vm.json declares tier=2, additive_component_ppd.json declares tier=3 (verified by reading both template files directly; no real PPD-subtype product exists yet to cross-check). Each subtype therefore has its own tier entry below instead of one shared 'tier 2' with templates_by_subtype.",
     "subtype_field": "component_subtype",
     "tiers": {
       "1": {
@@ -43,11 +43,14 @@
         "template": "additive_component_all_general.json"
       },
       "2": {
-        "label": "Subtype block (adds to the general block)",
-        "templates_by_subtype": {
-          "VM": "additive_component_vm.json",
-          "PPD": "additive_component_ppd.json"
-        }
+        "label": "Viscosity modifier - adds to the general block",
+        "template": "additive_component_vm.json",
+        "subtype": "VM"
+      },
+      "3": {
+        "label": "Pour point depressant - adds to the general block",
+        "template": "additive_component_ppd.json",
+        "subtype": "PPD"
       }
     }
   }
