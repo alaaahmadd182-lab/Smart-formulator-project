@@ -223,3 +223,42 @@ the task's instruction, only that the pipeline still runs was checked.
 | `ac_features.csv` | (did not exist) | 126 |
 | `treat_rate.csv` | 11 | 13 |
 | `bo_low_temp.csv` | (did not exist) | 11 |
+
+## Validation (`validate_outputs.py` / `run_validate.py`, Task 6)
+
+`run_validate.py` writes `outputs/validation_report.md` from four checks,
+each written independently of the extraction code it's checking (so a
+shared bug can't hide a mismatch from itself):
+
+1. **Long-table round trip**: every row in `property_long.csv` is
+   re-resolved directly against its originating JSON file, using a
+   separate, simpler path-walker (`validate_outputs._resolve_json_node`),
+   not `long_table.py`'s own `_walk_rows`/`_walk_paths`. value/status/unit/
+   source must match exactly.
+2. **Wide table vs. long table**: every text/value_object cell in the wide
+   tables is checked against the matching long-table row, applying the
+   same `value_kind` encoding the wide table itself uses (so a bound
+   value's null point is the *expected* outcome there, not a mismatch).
+   `"list"`/`"restriction_block"` kind properties aren't covered by this
+   automated check (their wide-table columns are summaries, not a 1:1 value
+   mapping) — a documented scope limit, not a gap that was silently
+   ignored.
+3. **Status counts**: per `(material_class, tier, top-level field)`, the
+   long table's status tally is compared against a direct, independently
+   written count straight from `Products_json` (deliberately scoped to
+   top-level fields only, to keep that second count simple and genuinely
+   separate from `long_table.py`'s walker).
+4. **Product counts**: `group_by_product()`'s counts are checked against
+   the known 264 (181/78/5) **and** independently against
+   `build_coverage_matrix.py`'s own, separately-coded traversal of the same
+   `Products_json` folder.
+
+All four were sanity-checked by deliberately injecting a wrong value/status
+into a copy of `property_long.csv` and confirming the relevant check
+reports it — so a clean run isn't just the checks vacuously passing.
+
+**Result on the real 264 products (2026-11-30): all four PASS, zero
+mismatches.** See `outputs/validation_report.md` for the full report.
+Nothing was changed in `Products_json` or any generated CSV to make this
+pass — per the task's rule, a mismatch would have been reported, not
+fixed.

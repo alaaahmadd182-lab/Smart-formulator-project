@@ -1,0 +1,16 @@
+Long table build completed in 0.5s
+Input:  C:\Users\User\FYP\Smart-formulator-project\Products_json
+Output: C:\Users\User\FYP\Smart-formulator-project\analysis\association_mining\outputs
+
+Total rows: 11561
+
+--- Rows / products with rows, per material_class ---
+  base_oil             rows=3935     products=181
+  additive_package     rows=7386     products=78
+  additive_component   rows=240      products=5
+
+Grouping exceptions: 0
+
+Field exceptions: 613 (see C:\Users\User\FYP\Smart-formulator-project\analysis\association_mining\outputs\long_table_field_exceptions.csv)
+  template_field_missing_from_json: 291
+  undocumented_field: 322
