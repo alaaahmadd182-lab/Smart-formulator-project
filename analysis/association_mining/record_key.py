@@ -94,38 +94,116 @@ class TierGroup:
         return {t: json.loads(p.read_bytes()) for t, p in sorted(self.tiers.items())}
 
 
-def group_by_product(root: pathlib.Path) -> dict[ProductKey, TierGroup]:
+#: Allowed `reason` values for GroupingException.
+GROUPING_EXCEPTION_REASONS = frozenset({
+    "unknown_class_folder",
+    "bad_path_depth",
+    "invalid_json",
+    "missing_tier",
+    "non_integer_tier",
+    "duplicate_product_tier",
+})
+
+
+@dataclass(frozen=True)
+class GroupingException:
+    """One file that group_by_product() could not place, or a duplicate it refused."""
+    file: str      # path of the file that triggered the exception
+    reason: str     # one of GROUPING_EXCEPTION_REASONS
+    details: str    # human-readable explanation
+
+
+class StrictGroupingError(RuntimeError):
+    """Raised by group_by_product(..., strict=True) when any exception occurred."""
+
+    def __init__(self, exceptions: list[GroupingException]):
+        self.exceptions = exceptions
+        super().__init__(
+            f"{len(exceptions)} grouping exception(s): "
+            + "; ".join(f"{e.reason} ({e.file})" for e in exceptions)
+        )
+
+
+def group_by_product(
+    root: pathlib.Path, strict: bool = False,
+) -> tuple[dict[ProductKey, TierGroup], list[GroupingException]]:
     """Scan Products_json and return one TierGroup per unique product folder.
 
     Reads *tier* from inside each JSON (not from the filename), so both
     file-naming conventions are handled correctly.
+
+    Returns (groups, exceptions). Every file that can't be placed, and every
+    duplicate (product, tier) pair, is recorded in *exceptions* instead of
+    being silently dropped or silently overwritten; the first file seen for
+    a given (product, tier) is kept. If strict=True, raises
+    StrictGroupingError when *exceptions* is non-empty.
     """
     groups: dict[ProductKey, TierGroup] = {}
+    exceptions: list[GroupingException] = []
 
     for json_file in sorted(root.rglob("*.json")):
-        try:
-            key = key_from_path(json_file, root)
-        except ValueError:
+        rel = json_file.relative_to(root)
+        parts = rel.parts  # (ClassFolder, supplier, product_id, ..., filename)
+        if len(parts) < 4:
+            exceptions.append(GroupingException(
+                file=str(json_file), reason="bad_path_depth",
+                details=f"expected <class>/<supplier>/<product_id>/<file>.json "
+                        f"under {root}, got {len(parts)} path part(s): {rel}",
+            ))
             continue
+
+        class_folder = parts[0]
+        mat_class = _FOLDER_CLASS.get(class_folder)
+        if mat_class is None:
+            exceptions.append(GroupingException(
+                file=str(json_file), reason="unknown_class_folder",
+                details=f"unrecognised class folder {class_folder!r}",
+            ))
+            continue
+
+        key = ProductKey(material_class=mat_class, supplier=parts[1], product_id=parts[2])
 
         try:
             data = json.loads(json_file.read_bytes())
-        except (json.JSONDecodeError, OSError):
+        except (json.JSONDecodeError, OSError) as exc:
+            exceptions.append(GroupingException(
+                file=str(json_file), reason="invalid_json", details=str(exc),
+            ))
             continue
 
         tier = data.get("tier")
         if tier is None:
+            exceptions.append(GroupingException(
+                file=str(json_file), reason="missing_tier",
+                details="JSON has no 'tier' key",
+            ))
             continue
         try:
             tier_int = int(tier)
         except (TypeError, ValueError):
+            exceptions.append(GroupingException(
+                file=str(json_file), reason="non_integer_tier",
+                details=f"tier={tier!r} is not an integer",
+            ))
             continue
 
         if key not in groups:
             groups[key] = TierGroup(key=key)
+        existing = groups[key].tiers.get(tier_int)
+        if existing is not None:
+            exceptions.append(GroupingException(
+                file=str(json_file), reason="duplicate_product_tier",
+                details=f"{key} tier {tier_int} already has {existing}; "
+                        f"keeping {existing}, not overwriting with {json_file}",
+            ))
+            continue  # keep the first file seen; never silently overwrite
+
         groups[key].tiers[tier_int] = json_file
 
-    return groups
+    if strict and exceptions:
+        raise StrictGroupingError(exceptions)
+
+    return groups, exceptions
 
 
 # ---------------------------------------------------------------------------

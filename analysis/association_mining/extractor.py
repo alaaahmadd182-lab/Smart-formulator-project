@@ -23,7 +23,7 @@ import pathlib
 from typing import Any
 
 from analysis.association_mining.record_key import (
-    TierGroup, group_by_product, strip_tier_suffix,
+    TierGroup, group_by_product, strip_tier_suffix, GroupingException,
 )
 from analysis.association_mining.value_kind import encode_value_object, EncodedValue
 from analysis.association_mining.unit_registry import (
@@ -375,23 +375,27 @@ def _extract_treat_rates(raw_list: list | None) -> list[dict]:
 # Main extraction entry point
 # ---------------------------------------------------------------------------
 
-def extract_all(products_root: pathlib.Path) -> dict[str, list[dict]]:
+def extract_all(products_root: pathlib.Path) -> dict[str, Any]:
     """
-    Scan Products_json and return three structured tables as lists of row dicts.
+    Scan Products_json and return three structured tables as lists of row dicts,
+    plus every exception hit while grouping or extracting (nothing is dropped
+    silently -- see record_key.group_by_product and GroupingException).
 
     Returns:
         {
             'base_oil':     [row, ...],  # one row per base oil product
             'additive_pkg': [row, ...],  # one row per additive package
             'treat_rate':   [row, ...],  # one row per (pkg × SAE grade × claim)
+            'exceptions':   [GroupingException, ...],  # grouping + extraction failures
+            'counts':       {material_class: {'files_found', 'products_grouped',
+                                               'products_extracted'}},
         }
     """
-    groups = group_by_product(products_root)
+    groups, exceptions = group_by_product(products_root)
 
     bo_rows:   list[dict] = []
     ap_rows:   list[dict] = []
     tr_rows:   list[dict] = []
-    errors:    list[str]  = []
 
     for key, group in sorted(groups.items(), key=lambda kv: str(kv[0])):
         try:
@@ -404,16 +408,46 @@ def extract_all(products_root: pathlib.Path) -> dict[str, list[dict]]:
                 if row:
                     ap_rows.append(row)
                 tr_rows.extend(extract_treat_rate_rows(group))
+            # additive_component: not yet extracted into a table (see Task 4/5);
+            # still counted in 'counts' below so the gap is visible, not silent.
         except Exception as exc:
-            errors.append(f"{key}: {exc}")
+            exceptions.append(GroupingException(
+                file=str(key), reason="extraction_error", details=str(exc),
+            ))
 
-    if errors:
-        import warnings
-        for e in errors:
-            warnings.warn(f"[extractor] {e}")
+    files_found: dict[str, int] = {}
+    for json_file in products_root.rglob("*.json"):
+        rel_parts = json_file.relative_to(products_root).parts
+        if rel_parts:
+            files_found[rel_parts[0]] = files_found.get(rel_parts[0], 0) + 1
+
+    _CLASS_LABELS = {
+        "Base_oils_json": "base_oil",
+        "Additive_packages_json": "additive_package",
+        "Additive_components_json": "additive_component",
+    }
+    products_grouped: dict[str, int] = {}
+    for key in groups:
+        products_grouped[key.material_class] = products_grouped.get(key.material_class, 0) + 1
+
+    products_extracted = {
+        "base_oil": len(bo_rows),
+        "additive_package": len(ap_rows),
+        "additive_component": 0,
+    }
+
+    counts = {}
+    for folder, mat_class in _CLASS_LABELS.items():
+        counts[mat_class] = {
+            "files_found": files_found.get(folder, 0),
+            "products_grouped": products_grouped.get(mat_class, 0),
+            "products_extracted": products_extracted.get(mat_class, 0),
+        }
 
     return {
         "base_oil":     bo_rows,
         "additive_pkg": ap_rows,
         "treat_rate":   tr_rows,
+        "exceptions":   exceptions,
+        "counts":       counts,
     }

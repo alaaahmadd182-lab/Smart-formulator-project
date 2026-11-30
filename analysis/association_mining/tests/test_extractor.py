@@ -78,7 +78,7 @@ def _build_bo_group(tmp_path: pathlib.Path, t1_fields=None, t2_fields=None,
     _make_tier_file(root, key, 2, t2_fields or {})
     _make_tier_file(root, key, 3, t3_fields or {})
     from analysis.association_mining.record_key import group_by_product
-    groups = group_by_product(root)
+    groups, _exceptions = group_by_product(root)
     return groups[key]
 
 
@@ -89,7 +89,7 @@ def _build_ap_group(tmp_path: pathlib.Path, t1_fields=None, t2_fields=None,
     _make_tier_file(root, key, 1, t1_fields or {}, record_id=record_id)
     _make_tier_file(root, key, 2, t2_fields or {}, record_id=record_id)
     from analysis.association_mining.record_key import group_by_product
-    groups = group_by_product(root)
+    groups, _exceptions = group_by_product(root)
     return groups[key]
 
 
@@ -191,7 +191,7 @@ class TestExtractBaseOil:
         key = ProductKey("base_oil", "X", "Y")
         _make_tier_file(root, key, 2, {})  # only T2
         from analysis.association_mining.record_key import group_by_product
-        groups = group_by_product(root)
+        groups, _exceptions = group_by_product(root)
         group = groups[key]
         assert extract_base_oil(group) is None
 
@@ -344,10 +344,10 @@ class TestExtractAll:
         _make_tier_file(root, ap_key, 2, {})
         return root
 
-    def test_returns_three_tables(self, tmp_path):
+    def test_returns_expected_tables(self, tmp_path):
         root = self._build_tree(tmp_path)
         tables = extract_all(root)
-        assert set(tables.keys()) == {"base_oil", "additive_pkg", "treat_rate"}
+        assert {"base_oil", "additive_pkg", "treat_rate", "exceptions", "counts"} <= set(tables.keys())
 
     def test_base_oil_count(self, tmp_path):
         root = self._build_tree(tmp_path)
@@ -364,3 +364,21 @@ class TestExtractAll:
         tables = extract_all(root)
         assert len(tables["treat_rate"]) == 1
         assert tables["treat_rate"][0]["treat_rate"] == 10.5
+
+    def test_no_exceptions_on_clean_tree(self, tmp_path):
+        root = self._build_tree(tmp_path)
+        tables = extract_all(root)
+        assert tables["exceptions"] == []
+
+    def test_counts_match_rows(self, tmp_path):
+        root = self._build_tree(tmp_path)
+        tables = extract_all(root)
+        assert tables["counts"]["base_oil"] == {
+            "files_found": 3, "products_grouped": 1, "products_extracted": 1,
+        }
+        assert tables["counts"]["additive_package"] == {
+            "files_found": 2, "products_grouped": 1, "products_extracted": 1,
+        }
+        assert tables["counts"]["additive_component"] == {
+            "files_found": 0, "products_grouped": 0, "products_extracted": 0,
+        }

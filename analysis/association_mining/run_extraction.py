@@ -6,10 +6,13 @@ Usage:
     python analysis/association_mining/run_extraction.py --input Products_json --output analysis/association_mining/outputs
 
 Outputs (in --output directory):
-    bo_features.csv      Base oil properties, one row per product
-    ap_features.csv      Additive package properties, one row per product
-    treat_rate.csv       Treat rate matrix, one row per (package × claim × grade)
-    extraction_log.txt   Run summary and any warnings
+    bo_features.csv              Base oil properties, one row per product
+    ap_features.csv              Additive package properties, one row per product
+    treat_rate.csv                Treat rate matrix, one row per (package × claim × grade)
+    extraction_exceptions.csv     Every file that could not be grouped/extracted, or a
+                                   duplicate (product, tier) that was refused -- see
+                                   record_key.GroupingException reasons.
+    extraction_log.txt            Run summary, per-class counts, and exception counts.
 
 Does not modify any source file.
 """
@@ -19,7 +22,6 @@ import csv
 import pathlib
 import sys
 import time
-import warnings
 from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
@@ -65,21 +67,25 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Output: {out_dir}")
     print("Extracting ...", flush=True)
 
-    caught_warnings: list[str] = []
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        t0 = time.monotonic()
-        tables = extract_all(root)
-        elapsed = time.monotonic() - t0
-        caught_warnings = [str(x.message) for x in w]
+    t0 = time.monotonic()
+    tables = extract_all(root)
+    elapsed = time.monotonic() - t0
 
     bo_rows = tables["base_oil"]
     ap_rows = tables["additive_pkg"]
     tr_rows = tables["treat_rate"]
+    exceptions = tables["exceptions"]
+    counts = tables["counts"]
 
     _write_csv(out_dir / "bo_features.csv",  bo_rows)
     _write_csv(out_dir / "ap_features.csv",  ap_rows)
     _write_csv(out_dir / "treat_rate.csv",   tr_rows)
+
+    with (out_dir / "extraction_exceptions.csv").open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=["file", "reason", "details"])
+        writer.writeheader()
+        for exc in exceptions:
+            writer.writerow({"file": exc.file, "reason": exc.reason, "details": exc.details})
 
     # --- Summary log ---
     log_lines = [
@@ -118,9 +124,23 @@ def main(argv: list[str] | None = None) -> None:
                       f"  ca:                {n_ca}/{len(ap_rows)}",
                       f"  has treat-rate:    {n_tr}/{len(ap_rows)}"]
 
-    if caught_warnings:
-        log_lines += ["", "--- Extraction warnings ---"]
-        log_lines += [f"  {w}" for w in caught_warnings]
+    log_lines += ["", "--- Per-class counts (files found / products grouped / products extracted) ---"]
+    for mat_class in ("base_oil", "additive_package", "additive_component"):
+        c = counts.get(mat_class, {})
+        log_lines.append(
+            f"  {mat_class:<20} files_found={c.get('files_found', 0):<4} "
+            f"products_grouped={c.get('products_grouped', 0):<4} "
+            f"products_extracted={c.get('products_extracted', 0)}"
+        )
+
+    log_lines += ["", f"Grouping/extraction exceptions: {len(exceptions)} "
+                       f"(see {out_dir / 'extraction_exceptions.csv'})"]
+    if exceptions:
+        by_reason: dict[str, int] = {}
+        for exc in exceptions:
+            by_reason[exc.reason] = by_reason.get(exc.reason, 0) + 1
+        for reason, n in sorted(by_reason.items()):
+            log_lines.append(f"  {reason}: {n}")
 
     log_text = "\n".join(log_lines)
     (out_dir / "extraction_log.txt").write_text(log_text + "\n", encoding="utf-8")
