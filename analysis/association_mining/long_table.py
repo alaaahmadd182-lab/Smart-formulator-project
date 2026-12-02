@@ -170,7 +170,10 @@ def _value_object_row(identity: dict, path: str, list_index: int | None, vo: dic
         "min_final": vo.get("min_final"),
         "max_final": vo.get("max_final"),
         "unit_conversion": vo.get("unit_conversion"),
-        "integration_flags": vo.get("integration_flags"),
+        # Written as JSON, not Python's str(list) repr (single-quoted, not
+        # valid JSON) -- a downstream consumer parsing this column as JSON
+        # must not fail. See Corrective Task 3.1 (2026-12-02).
+        "integration_flags": json.dumps(vo["integration_flags"], default=str) if vo.get("integration_flags") else None,
         "test_temperature_c": vo.get("test_temperature_c"),
         "method": vo.get("method"),
         "basis": vo.get("basis"),

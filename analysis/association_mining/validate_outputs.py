@@ -1,9 +1,9 @@
 """
 Step 4 validator -- check the extraction outputs against the source JSON.
 
-Four checks, each independent of the extraction code paths it's checking
-(so a bug shared between the extractor and the validator can't hide a
-mismatch from itself):
+Checks 1-3 are each independent of the extraction code paths they check (so
+a bug shared between the extractor and the validator can't hide a mismatch
+from itself):
 
 1. Long-table round trip: every row in property_long.csv is re-resolved
    directly against its originating JSON file (own path-walking code, not
@@ -16,10 +16,33 @@ mismatch from itself):
 3. Status counts: per (material_class, tier, top-level field), the Reported/
    Calculated/Missing/... counts from the long table must match a direct,
    independently-coded count straight from Products_json.
-4. Product counts: group_by_product()'s counts must match the known
-   264 (181 base_oil / 78 additive_package / 5 additive_component), and
-   independently match build_coverage_matrix.py's own grouping of the same
-   folder (a second, separately-written traversal of Products_json).
+
+Check 4 is split into two DELIBERATELY SEPARATE mechanisms (Corrective
+Task 2, 2026-12-02):
+
+4a. check_product_inventory_general(): dataset-size-agnostic. Does not
+    assume any fixed product count -- it discovers the class registry,
+    accounts for every *.json file under products_root (grouped into a
+    product OR named in an exception, never neither, never both), and
+    cross-checks group_by_product()'s own count against
+    build_coverage_matrix.py's independently-coded traversal of the SAME
+    folder. This is what should run against any future dataset, including
+    ones with a different number of products, new classes, or new
+    suppliers.
+
+4b. check_old_dataset_regression(): dataset-SPECIFIC. Loads
+    config/dataset_manifests/old_audited_dataset.json (recorded counts,
+    file count, and a content fingerprint for the known 264-product
+    dataset) and checks that reprocessing it still gives the same counts.
+    A fingerprint mismatch means Products_json itself changed since the
+    manifest was recorded (a fact to investigate, not necessarily a Pipeline
+    B bug); a count mismatch at a matching fingerprint means Pipeline B
+    regressed on data that hasn't changed.
+
+Neither mechanism uses the extractor's own filtered output as its sole
+source of expected counts -- both cross-check against build_coverage_matrix.py's
+separately-written traversal, which is independent of record_key.py's
+grouping code and would not share a bug with it.
 
 This script never edits Products_json or "fixes" a mismatch -- it reports.
 """
@@ -27,6 +50,7 @@ This script never edits Products_json or "fixes" a mismatch -- it reports.
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import pathlib
 import sys
@@ -38,9 +62,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from analysis.association_mining.record_key import group_by_product
 from analysis.association_mining.value_kind import encode_value_object, normalize_value_kind
 from analysis.association_mining.unit_registry import normalize_unit
+from analysis.association_mining import config_loader
 
-KNOWN_PRODUCT_COUNTS = {"base_oil": 181, "additive_package": 78, "additive_component": 5}
-KNOWN_TOTAL = 264
+DEFAULT_MANIFEST = (
+    pathlib.Path(__file__).resolve().parent / "config" / "dataset_manifests" / "old_audited_dataset.json"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -51,7 +77,7 @@ def _loose_eq(csv_val: str, json_val: Any) -> bool:
     """True if a CSV-stored string and the original JSON value represent the
     same thing. CSV has no types, so this does the type-aware comparison a
     bare string == would get wrong."""
-    if json_val is None:
+    if json_val is None or json_val == [] or json_val == {}:
         return csv_val in (None, "", "None")
     if isinstance(json_val, bool):
         return str(csv_val) == str(json_val)
@@ -130,20 +156,52 @@ def check_long_table_roundtrip(products_root: pathlib.Path, long_table_csv: path
             node = _resolve_json_node(fields, row["field_path"], list_index)
 
             if isinstance(node, dict):
-                checks = {
-                    "value": node.get("value"), "status": node.get("status"),
-                    "unit": node.get("unit"),
-                }
                 src = node.get("source") or {}
-                checks["source_file"] = src.get("file")
-                checks["source_page"] = src.get("page")
-                checks["source_revision_date"] = src.get("revision_date")
+                checks = {
+                    # Printed-as-is fields (Corrective Task 3.1: every standard
+                    # value-object key gets its own check, not just value/status/unit).
+                    "value": node.get("value"), "qualifier": node.get("qualifier"),
+                    "min": node.get("min"), "max": node.get("max"),
+                    "value_kind": node.get("value_kind"), "printed_text": node.get("printed_text"),
+                    "unit": node.get("unit"), "status": node.get("status"),
+                    "test_temperature_c": node.get("test_temperature_c"), "method": node.get("method"),
+                    "basis": node.get("basis"), "calculation_note": node.get("calculation_note"),
+                    "notes": node.get("notes"),
+                    "source_file": src.get("file"), "source_page": src.get("page"),
+                    "source_revision_date": src.get("revision_date"),
+                    # Integration metadata (value_final etc.) -- not the
+                    # authoritative value (see DATA_DICTIONARY.md), but still
+                    # carried as its own column and must round-trip exactly.
+                    "value_final": node.get("value_final"), "unit_final": node.get("unit_final"),
+                    "min_final": node.get("min_final"), "max_final": node.get("max_final"),
+                    "unit_conversion": node.get("unit_conversion"),
+                    "integration_flags": node.get("integration_flags"),
+                }
                 for col, expected in checks.items():
                     if not _loose_eq(row.get(col, ""), expected):
                         mismatches.append({
                             "product_key": row["product_key"], "tier": row["tier"],
                             "field_path": row["field_path"], "list_index": row.get("list_index"),
                             "column": col, "csv_value": row.get(col), "json_value": expected,
+                        })
+                # Derived/canonicalised columns: checked against the canonicalisation
+                # functions, not raw equality, since they're not printed-as-is.
+                expected_vk_canon = normalize_value_kind(node.get("value_kind")) if "value_kind" in node else None
+                if expected_vk_canon is not None and row.get("value_kind_canonical", "") != expected_vk_canon:
+                    mismatches.append({
+                        "product_key": row["product_key"], "tier": row["tier"],
+                        "field_path": row["field_path"], "list_index": row.get("list_index"),
+                        "column": "value_kind_canonical",
+                        "csv_value": row.get("value_kind_canonical"), "json_value": expected_vk_canon,
+                    })
+                if node.get("unit") is not None:
+                    expected_unit_canon = normalize_unit(node.get("unit"))
+                    if not _loose_eq(row.get("unit_canonical", ""), expected_unit_canon):
+                        mismatches.append({
+                            "product_key": row["product_key"], "tier": row["tier"],
+                            "field_path": row["field_path"], "list_index": row.get("list_index"),
+                            "column": "unit_canonical",
+                            "csv_value": row.get("unit_canonical"), "json_value": expected_unit_canon,
                         })
             elif isinstance(node, list):
                 if not _loose_eq(row.get("printed_text", ""), node):
@@ -307,47 +365,183 @@ def check_status_counts(products_root: pathlib.Path, long_table_csv: pathlib.Pat
 
 
 # ---------------------------------------------------------------------------
-# Check 4: product counts
+# Check 4a: general product inventory (dataset-size-agnostic)
 # ---------------------------------------------------------------------------
 
-def check_product_counts(products_root: pathlib.Path) -> list[dict]:
-    mismatches: list[dict] = []
-    groups, exceptions = group_by_product(products_root)
-    if exceptions:
-        mismatches.append({"check": "no_grouping_exceptions", "found": len(exceptions)})
-
-    counted: Counter[str] = Counter(key.material_class for key in groups)
-    for mat_class, expected in KNOWN_PRODUCT_COUNTS.items():
-        if counted.get(mat_class, 0) != expected:
-            mismatches.append({
-                "check": "known_count", "material_class": mat_class,
-                "expected": expected, "found": counted.get(mat_class, 0),
-            })
-    if len(groups) != KNOWN_TOTAL:
-        mismatches.append({"check": "known_total", "expected": KNOWN_TOTAL, "found": len(groups)})
-
-    # Independent cross-check against build_coverage_matrix.py's own grouping
-    try:
-        import build_coverage_matrix as bcm
-    except ImportError as exc:
-        mismatches.append({"check": "coverage_matrix_import", "error": str(exc)})
-        return mismatches
-
+def _run_build_coverage_matrix(products_root: pathlib.Path):
+    """Run build_coverage_matrix.py's own, separately-written traversal of
+    products_root and return its module (with .records/.issues/.json_count
+    populated). Resets its module-level state first since that module was
+    written as a script, not a reusable function."""
+    import build_coverage_matrix as bcm
     bcm.records.clear()
     bcm.issues.clear()
     bcm.json_count = 0
     bcm.load(products_root.resolve())
+    return bcm
+
+
+def check_product_inventory_general(
+    products_root: pathlib.Path,
+    class_row_counts: dict[str, int] | None = None,
+) -> list[dict]:
+    """Dataset-size-agnostic inventory check -- no fixed product count is
+    assumed anywhere in this function. Pass class_row_counts (e.g.
+    {'base_oil': len(bo_rows), ...}) to also reconcile wide-table row
+    counts against the grouped product counts; omit it to check grouping
+    alone.
+    """
+    mismatches: list[dict] = []
+    groups, exceptions = group_by_product(products_root)
+
+    # --- Every *.json file is accounted for exactly once: grouped into a
+    # product, or named in an exception. Never neither (silent loss), never
+    # both (double-counted). ---
+    total_files = sum(1 for _ in products_root.rglob("*.json"))
+    files_in_groups = sum(len(g.tiers) for g in groups.values())
+    files_in_exceptions = len(exceptions)
+    if files_in_groups + files_in_exceptions != total_files:
+        mismatches.append({
+            "check": "file_accounting", "severity": "fail", "total_files_found": total_files,
+            "files_in_groups": files_in_groups, "files_in_exceptions": files_in_exceptions,
+            "unaccounted": total_files - files_in_groups - files_in_exceptions,
+        })
+
+    # --- Report (never silently drop) any exception, grouped by reason ---
+    by_reason: Counter[str] = Counter(e.reason for e in exceptions)
+    for reason, n in by_reason.items():
+        mismatches.append({
+            "check": "exceptions_present", "severity": "info", "reason": reason, "count": n,
+            "note": "Reported, not necessarily a failure -- see run_validate.py's full exception list.",
+        })
+
+    # --- Only classes in class_registry.json should ever be grouped; an
+    # unknown_class_folder exception already reports an unsupported class,
+    # this additionally confirms every *grouped* class is a known one. ---
+    known_classes = set(config_loader.load_class_registry().keys())
+    counted: Counter[str] = Counter(key.material_class for key in groups)
+    unsupported = set(counted) - known_classes
+    if unsupported:
+        mismatches.append({"check": "unsupported_class_grouped", "severity": "fail", "classes": sorted(unsupported)})
+
+    # --- Independent cross-check against build_coverage_matrix.py's own,
+    # separately-coded traversal -- not against any fixed number, so this
+    # works for a dataset of any size. ---
+    try:
+        bcm = _run_build_coverage_matrix(products_root)
+    except ImportError as exc:
+        mismatches.append({"check": "coverage_matrix_import", "severity": "fail", "error": str(exc)})
+        return mismatches
+
+    if bcm.json_count != total_files:
+        mismatches.append({
+            "check": "coverage_matrix_file_count", "severity": "fail",
+            "build_coverage_matrix": bcm.json_count, "rglob_count": total_files,
+        })
     bcm_counted = Counter(cl for cl, _folder in bcm.records)
-    for mat_class, expected in KNOWN_PRODUCT_COUNTS.items():
-        if bcm_counted.get(mat_class, 0) != expected:
+    for mat_class in known_classes | set(bcm_counted) | set(counted):
+        a, b = counted.get(mat_class, 0), bcm_counted.get(mat_class, 0)
+        if a != b:
             mismatches.append({
-                "check": "coverage_matrix_count", "material_class": mat_class,
-                "expected": expected, "found": bcm_counted.get(mat_class, 0),
+                "check": "coverage_matrix_count_mismatch", "severity": "fail", "material_class": mat_class,
+                "group_by_product": a, "build_coverage_matrix": b,
             })
     if len(bcm.records) != len(groups):
         mismatches.append({
-            "check": "coverage_matrix_vs_group_by_product",
+            "check": "coverage_matrix_vs_group_by_product_total", "severity": "fail",
             "build_coverage_matrix": len(bcm.records), "group_by_product": len(groups),
+        })
+
+    # --- Reconcile generated wide-table row counts against grouped
+    # products that actually have a Tier 1 file (the one tier every class
+    # requires before it can produce a row -- see build_bo/ap/ac_features). ---
+    if class_row_counts is not None:
+        extractable: Counter[str] = Counter()
+        for key, g in groups.items():
+            if 1 in g.tiers:
+                extractable[key.material_class] += 1
+        for mat_class, row_count in class_row_counts.items():
+            expected = extractable.get(mat_class, 0)
+            if row_count != expected:
+                mismatches.append({
+                    "check": "wide_table_row_count_mismatch", "severity": "fail", "material_class": mat_class,
+                    "expected_from_grouping": expected, "found_in_wide_table": row_count,
+                })
+
+    return mismatches
+
+
+# ---------------------------------------------------------------------------
+# Check 4b: old-dataset regression (dataset-specific, versioned manifest)
+# ---------------------------------------------------------------------------
+
+def dataset_fingerprint(products_root: pathlib.Path) -> str:
+    """sha256 over every *.json file's (relative path, content hash), so any
+    byte change anywhere in the dataset changes this. Workstream-B-specific;
+    not the same fingerprint as tools/mandatory_properties/build_eligibility.py's
+    snapshot_sha256() (that one exists for CRLF-checkout-exact eligibility
+    tracking, a different purpose)."""
+    root = products_root.resolve()
+    parent = root.parent
+    entries = []
+    for f in sorted(root.rglob("*.json")):
+        rel = f.relative_to(parent).as_posix()
+        entries.append(f"{rel}:{hashlib.sha256(f.read_bytes()).hexdigest()}")
+    return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
+
+
+def check_old_dataset_regression(
+    products_root: pathlib.Path, manifest_path: pathlib.Path | str | None = None,
+) -> list[dict]:
+    """Dataset-SPECIFIC regression check against a recorded manifest (see
+    config/dataset_manifests/). Explains a fingerprint mismatch (the dataset
+    itself changed -- investigate why) separately from a count mismatch at
+    an unchanged fingerprint (Pipeline B regressed)."""
+    manifest_path = pathlib.Path(manifest_path) if manifest_path else DEFAULT_MANIFEST
+    if not manifest_path.is_file():
+        return [{"check": "manifest_missing", "severity": "fail", "path": str(manifest_path)}]
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    mismatches: list[dict] = []
+    groups, exceptions = group_by_product(products_root)
+    counted: Counter[str] = Counter(key.material_class for key in groups)
+    total_files = sum(1 for _ in products_root.rglob("*.json"))
+    current_fp = dataset_fingerprint(products_root)
+
+    fp_changed = current_fp != manifest["fingerprint"]
+    if fp_changed:
+        mismatches.append({
+            "check": "dataset_fingerprint_changed", "severity": "info",
+            "manifest_fingerprint": manifest["fingerprint"], "current_fingerprint": current_fp,
+            "note": "Products_json content differs from when this manifest was recorded "
+                    f"(commit {manifest.get('recorded_at_commit')}, {manifest.get('recorded_on')}). "
+                    "Investigate whether this is an expected dataset update before treating any "
+                    "count difference below as a Pipeline B regression.",
+        })
+
+    for mat_class, expected in manifest["expected_counts"].items():
+        found = counted.get(mat_class, 0)
+        if found != expected:
+            mismatches.append({
+                "check": "regression_count_mismatch", "severity": "fail", "material_class": mat_class,
+                "expected": expected, "found": found, "dataset_fingerprint_changed": fp_changed,
+            })
+    if len(groups) != manifest["expected_total_products"]:
+        mismatches.append({
+            "check": "regression_total_mismatch", "severity": "fail",
+            "expected": manifest["expected_total_products"], "found": len(groups),
+            "dataset_fingerprint_changed": fp_changed,
+        })
+    if total_files != manifest["expected_source_file_count"]:
+        mismatches.append({
+            "check": "regression_file_count_mismatch", "severity": "fail",
+            "expected": manifest["expected_source_file_count"], "found": total_files,
+            "dataset_fingerprint_changed": fp_changed,
+        })
+    if exceptions:
+        mismatches.append({
+            "check": "regression_unexpected_exceptions", "severity": "fail", "found": len(exceptions),
+            "note": "The known dataset was clean (0 grouping exceptions) when this manifest was recorded.",
         })
 
     return mismatches

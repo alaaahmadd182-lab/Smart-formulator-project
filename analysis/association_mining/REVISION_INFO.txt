@@ -1,0 +1,20 @@
+Pipeline B corrective review package -- revision information
+
+Repository: https://github.com/alaaahmadd182-lab/Smart-formulator-project.git
+Branch:     fix/ml-prep-pipelineb-validation-foundation
+Base commit (branch tip at the start of this corrective task):
+  44ebd9eb1924cdb7f084919c7f31aa580a5ea22f
+  (merge of PR #10, fix/ml-prep-phase1-data-foundation, into main)
+
+As of packaging, this corrective task's changes are UNCOMMITTED working-
+tree changes on top of that commit -- nothing has been committed or
+pushed (see CORRECTIVE_REVIEW_REPORT.md, "Stopping point"). This package
+therefore contains the working tree's current file contents, not a
+specific additional commit.
+
+Old audited dataset identity (Products_json/):
+  264 products (181 base_oil / 78 additive_package / 5 additive_component)
+  706 source .json files
+  Fingerprint (validate_outputs.dataset_fingerprint()):
+    824f133db4c9764bfa9dc8f068007e1a9be7d6dbc537d921f02e33d8c4b94212
+  See analysis/association_mining/config/dataset_manifests/old_audited_dataset.json

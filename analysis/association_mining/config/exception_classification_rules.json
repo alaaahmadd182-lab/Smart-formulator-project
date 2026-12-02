@@ -1,0 +1,80 @@
+{
+  "_comment": "Reusable classification rules for long_table.py field exceptions (undocumented_field / template_field_missing_from_json / template_not_found). Loaded by exception_classifier.py. Each rule's `match` is tested in order; the FIRST match wins. A reason/field_path combination that matches no rule gets the `_fallback` category below instead of being silently dropped, so a genuinely new pattern in a future dataset always surfaces for human review rather than disappearing or being auto-labelled 'error'. Evidence for each rule (which products, what values, how it was confirmed) is in PROPOSED_CORRECTIONS.md and the corrective-task-1 report; this file only carries the classification decision each rule applies.",
+  "rules": [
+    {
+      "id": "flash_point_flash_method_is_templated",
+      "comment": "flash_point.flash_method (COC/PMCC cup type) is an approved template field (base_oil_tier2_verification.json, additive_package_tier2_numeric_contribution.json). It never appears in the exceptions list, so this rule is defensive documentation, not something that currently fires.",
+      "match": {"reason": "undocumented_field", "field_path": "flash_point.flash_method"},
+      "category": "optional_property",
+      "severity": "info",
+      "resolution_status": "resolved_no_action_needed",
+      "explanation": "flash_method is an approved template field on flash_point (the cup type, e.g. COC/PMCC) -- not actually an exception.",
+      "recommended_action": "None; this is expected and documented in the template."
+    },
+    {
+      "id": "flash_method_stray_on_non_flash_point_field",
+      "comment": "Verified (Task 1, 2026-12-02): flash_method is non-null ('COC') only on flash_point in every file it appears in; on every other field_path it is always null, and it appears on every value object in exactly 21 SHELL/S_OIL/YUBASE base-oil files. That one-supplier-batch, always-null, every-field pattern points to a copy-paste/templating artifact from however those 21 files were authored, not a per-field finding -- the key was propagated beyond where it belongs. Zero information loss (null everywhere outside flash_point).",
+      "match": {"reason": "undocumented_field", "field_path_suffix": ".flash_method", "field_path_not": "flash_point.flash_method"},
+      "category": "incorrect_property_placement",
+      "severity": "low",
+      "resolution_status": "proposed_correction_pending",
+      "explanation": "A null 'flash_method' key is present on this value object even though it is not flash_point. Confirmed to always be null here and non-null only on flash_point in the same 21 SHELL/S_OIL/YUBASE base-oil files -- almost certainly carried over from flash_point's authoring template/snippet rather than intended for this field.",
+      "recommended_action": "Propose removing the stray null 'flash_method' key from these 21 files' non-flash_point fields (source-data cleanup); coordinate with the teammate before editing Products_json. No value is lost either way since it is always null."
+    },
+    {
+      "id": "resolution_is_source_selection_provenance",
+      "comment": "Verified (Task 1): 'resolution' holds real free-text documenting the source-selection decision (CLAUDE.md Rule 2) for that field, including at least one explicitly UNRESOLVED TDS/SDS disagreement (ARAMCO_LUBEREF_DURA_BS150_YANBU.sulfur). This is valuable audit-trail information with no template field of its own.",
+      "match": {"reason": "undocumented_field", "field_path_suffix": ".resolution"},
+      "category": "legitimate_additional_property",
+      "severity": "medium",
+      "resolution_status": "proposed_correction_pending",
+      "explanation": "Populated free-text documenting a source-selection decision or an unresolved TDS/SDS disagreement for this field -- genuine provenance information with no corresponding template field.",
+      "recommended_action": "Propose adding an optional 'resolution' key to the standard value-object template schema so this provenance is formally supported, not just tolerated as an extra key. Already preserved as its own property_long.csv row today -- nothing is lost in the meantime."
+    },
+    {
+      "id": "qualifier_previous_is_audit_trail",
+      "comment": "Verified (Task 1): both occurrences (ERGON_HYGOLD_5000BS, ERGON_HYGOLD_P70N, viscosity_index) hold a real prior qualifier value ('minimum'), not null -- an audit trail of a value that was later corrected/requalified.",
+      "match": {"reason": "undocumented_field", "field_path_suffix": "qualifier_previous"},
+      "category": "legitimate_additional_property",
+      "severity": "low",
+      "resolution_status": "proposed_correction_pending",
+      "explanation": "Holds the field's qualifier value before a later correction -- an audit trail, not noise.",
+      "recommended_action": "Propose a general 'prior value' audit mechanism in the template (or formalise qualifier_previous itself) so this history has a defined home."
+    },
+    {
+      "id": "additive_component_vm_markers_pending_subtype_confirmation",
+      "comment": "Verified (Task 1) against the records' own open_questions/notes: these fields were added to the general block of 3 additive_components whose component_subtype is null specifically because the source document does not confirm the product has NO viscosity-modifying function -- each record says so explicitly ('Confirm with Afton' / 'Confirm with Lubrizol', same wording across the three). This matches the task brief's own callout that active_polymer/polymer_chemistry/shear_stability/thickening_response/dissolution_blend_temperature/treat_range_by_sae_grade/post_shear_blend_behaviour must not be discarded just because they're outside the general template.",
+      "match": {
+        "reason": "undocumented_field",
+        "material_class": "additive_component",
+        "field_path_in": [
+          "active_polymer", "dissolution_blend_temperature", "polymer_chemistry",
+          "post_shear_blend_behaviour", "shear_stability", "thickening_response",
+          "treat_range_by_sae_grade"
+        ]
+      },
+      "category": "legitimate_additional_property",
+      "severity": "medium",
+      "resolution_status": "open_awaiting_external_confirmation",
+      "explanation": "VM-subtype marker field added to a general block whose component_subtype is null, because the source document doesn't rule out a viscosity-modifying function for this product -- documented as an open question in the record itself (status is Missing; no value was fabricated).",
+      "recommended_action": "No fix needed in the data (status correctly stays Missing). Consider whether class_registry.json / the component template should support an 'unconfirmed subtype' state so this pattern has a defined home instead of living only in the general block. The underlying question ('does this product have a VM function?') needs the supplier's confirmation, not a schema change."
+    },
+    {
+      "id": "specific_gravity_predates_template_field",
+      "comment": "Verified (Task 0/4): both base_oil Tier 1's specific_gravity and additive_package Tier 2's specific_gravity, plus the reference_condition sub-key, are template fields added after a meaningful fraction of the existing product files were created -- the key is structurally absent (not status:Missing) in those older files.",
+      "match": {"reason": "template_field_missing_from_json", "field_path_in": ["specific_gravity", "specific_gravity.reference_condition"]},
+      "category": "historical_schema_difference",
+      "severity": "low",
+      "resolution_status": "proposed_correction_pending",
+      "explanation": "specific_gravity (and its reference_condition sub-key) is a template field that postdates this file's creation; the key is structurally absent, not merely Missing.",
+      "recommended_action": "Propose backfilling the missing key (status: Missing, value: null) into these older files for structural consistency with the current template; no value changes either way. Not required for correctness -- the pipeline already treats 'key absent' the same as 'status: Missing' -- but it would make the dataset shape uniform across authoring eras."
+    }
+  ],
+  "_fallback": {
+    "category": "other_unresolved",
+    "severity": "medium",
+    "resolution_status": "needs_manual_review",
+    "explanation": "No classification rule matched this (reason, field_path) combination -- it is new or not yet investigated.",
+    "recommended_action": "Manual review required before this can be classified; do not assume it is an error."
+  }
+}
