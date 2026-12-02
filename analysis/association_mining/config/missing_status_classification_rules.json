@@ -1,0 +1,29 @@
+{
+  "_comment": "Corrective Task 3.3: classification rules for property_long.csv rows with an empty status column. Loaded by missing_status_classifier.py. Matched by field_path suffix/exact match against the FIRST rule that fits; nothing is dropped and nothing is assigned a fabricated status -- a row matching no rule is category 'actual_missing_status_issue_candidate' for human review.",
+  "rules": [
+    {
+      "id": "sibling_identity_or_condition_field",
+      "comment": "Verified (Task 3, 2026-12-02) against json_templates/: every one of these field_paths is a plain scalar (or a list of plain strings) that sits ALONGSIDE a nested value object within the same list entry or block -- e.g. treat_rate_matrix entries are {claim, sae_grade, treat_rate_wt_pct:{...status...}}; mrv entries are {test_temperature_c, mrv_viscosity:{...status...}}; required_co_components entries are {role, name, dose_wt_pct:{...status...}}; the VM subtype's shear_stability/thickening_response/post_shear_blend_behaviour entries are {index_type/reference_oil/dose_wt_pct/method/usable/cycle_count, <measurement>:{...status...}}; the restriction blocks' permitted_api_groups/permitted_grades/allowed_combinations/limits/co_additives are lists of plain strings under a block that itself has one status for the whole block. None of these identity/condition/label fields carry a status of their own by template design -- the status lives on the sibling measurement they describe (or, for the restriction-block lists, on the block as a whole, in a separate row at the block's own field_path).",
+      "match": {"field_path_suffix_in": [
+        ".claim", ".sae_grade", ".test_temperature_c", ".role", ".name",
+        ".reference_oil", ".dose_wt_pct", ".method", ".usable", ".index_type",
+        ".cycle_count", ".carrier_identity", ".procedure",
+        ".permitted_api_groups", ".permitted_grades", ".allowed_combinations",
+        ".limits", ".co_additives"
+      ]},
+      "category": "legitimate_metadata_no_status_required",
+      "explanation": "Identity/condition/label field sitting alongside a nested value object (or, for restriction-block lists, alongside the block's own status row) -- the measurement's status is reported on that sibling, not duplicated here."
+    },
+    {
+      "id": "nested_list_preserved_as_blob",
+      "comment": "published_formulations.ingredients/.results is a list nested inside another list's entry (published_formulations itself). long_table.py's walker (see its module docstring) preserves a second-level list as a single JSON blob rather than inventing a second list_index column -- a collection has no single status to report, by design, not because one is missing.",
+      "match": {"field_path_in": ["published_formulations.ingredients", "published_formulations.results"]},
+      "category": "nested_list_blob_structural_no_single_status",
+      "explanation": "A list nested inside another list's entry, preserved verbatim as a JSON blob (see DATA_DICTIONARY.md); a collection has no single status value to report."
+    }
+  ],
+  "_fallback": {
+    "category": "actual_missing_status_issue_candidate",
+    "explanation": "No classification rule matched this field_path -- needs manual review before assuming it is either a legitimate no-status field or a genuine data defect."
+  }
+}

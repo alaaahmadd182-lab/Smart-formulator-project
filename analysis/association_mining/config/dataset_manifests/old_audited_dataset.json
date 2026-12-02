@@ -1,0 +1,16 @@
+{
+  "_comment": "Dataset-specific regression fixture for the old, audited Products_json dataset Pipeline B was built and validated against (ml-prep-phase1 Tasks 1-7, merged to main in PR #10, and this corrective package). This is NOT a general validation rule -- see validate_outputs.py's dataset-size-agnostic checks for that. This manifest exists so a future code change that breaks processing of THIS known dataset is caught, without requiring every future (larger, different) dataset to match these exact counts.",
+  "dataset_id": "old_audited_dataset",
+  "description": "181 base oils + 78 additive packages + 5 additive components, the dataset developed under CLAUDE.md's data rules (2026-10-24 / 2026-11-10) and audited through Task 0-7 of ml-prep-phase1.",
+  "recorded_at_commit": "44ebd9eb1924cdb7f084919c7f31aa580a5ea22f",
+  "recorded_on": "2026-12-02",
+  "expected_counts": {
+    "base_oil": 181,
+    "additive_package": 78,
+    "additive_component": 5
+  },
+  "expected_total_products": 264,
+  "expected_source_file_count": 706,
+  "fingerprint_algorithm": "sha256 of sorted 'Products_json/<relpath>:<sha256(file bytes)>' lines (relative to Products_json's parent directory), newline-joined, sha256'd again. See validate_outputs.dataset_fingerprint(). This is a Workstream-B-specific fingerprint for regression identification, independent of tools/mandatory_properties's own build_eligibility.py snapshot_sha256() (which exists for a different purpose: CRLF-checkout-exact eligibility fingerprinting).",
+  "fingerprint": "824f133db4c9764bfa9dc8f068007e1a9be7d6dbc537d921f02e33d8c4b94212"
+}

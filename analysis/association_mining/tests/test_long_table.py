@@ -92,7 +92,7 @@ class TestValueObjectRows:
         assert row["value_final"] == 101.0
         assert row["unit_final"] == "mm2/s"
         assert row["unit_conversion"] == "none"
-        assert row["integration_flags"] == ["resolved"]
+        assert row["integration_flags"] == '["resolved"]'  # JSON, not Python's str(list) repr
 
 
 # ---------------------------------------------------------------------------

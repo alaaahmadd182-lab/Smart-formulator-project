@@ -1,6 +1,6 @@
-Extraction completed in 0.7s
+Extraction completed in 0.6s
 Input:  C:\Users\User\FYP\Smart-formulator-project\Products_json
-Output: C:\Users\User\FYP\Smart-formulator-project\analysis\association_mining\outputs
+Output: C:\Users\User\AppData\Local\Temp\pipelineb_staging_bnsgebso
 
 base_oil rows:            181
 additive_pkg rows:        78
@@ -37,4 +37,4 @@ bo_low_temp rows:         392
   additive_package     files_found=156  products_grouped=78   products_extracted=78
   additive_component   files_found=7    products_grouped=5    products_extracted=5
 
-Grouping/extraction exceptions: 0 (see C:\Users\User\FYP\Smart-formulator-project\analysis\association_mining\outputs\extraction_exceptions.csv)
+Grouping/extraction exceptions: 0 (see C:\Users\User\AppData\Local\Temp\pipelineb_staging_bnsgebso\extraction_exceptions.csv)

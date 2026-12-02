@@ -56,6 +56,21 @@ columns** (per Task 4's required column list) so they remain inspectable and
 comparable against the extractor's own conversion — just not consumed as the
 authoritative value.
 
+**Re-verified against the actual dataset (Corrective Task 3.4, 2026-12-02):**
+this policy is unchanged. What's new since Task 4: `check_long_table_roundtrip()`
+(`validate_outputs.py`) now checks **all six** of these integration keys
+round-trip exactly from the source JSON into `property_long.csv` (previously
+it only checked `value`/`status`/`unit`/`source`) — confirmed 0 mismatches on
+the real 264 products. This closes the "missing or inconsistent integration
+fields cannot silently introduce errors" requirement two ways: (1) they are
+never read as the authoritative value in the first place (unchanged
+decision above), and (2) they are now verified, not just carried, in the
+long table, so a bug that corrupted them in transit would be caught. One
+real defect was found and fixed in the process: `integration_flags` (a list)
+was being written to CSV as Python's `str(list)` repr (`"['x']"`, single
+quotes — not valid JSON) instead of `json.dumps(...)`; fixed in
+`long_table.py` so a consumer parsing that column as JSON doesn't fail.
+
 ## `property_long.csv` (long table, `long_table.py` / `run_long_table.py`)
 
 One row per `(product, tier, field_path[, list_index])`, discovered by
@@ -248,10 +263,79 @@ shared bug can't hide a mismatch from itself):
    written count straight from `Products_json` (deliberately scoped to
    top-level fields only, to keep that second count simple and genuinely
    separate from `long_table.py`'s walker).
-4. **Product counts**: `group_by_product()`'s counts are checked against
-   the known 264 (181/78/5) **and** independently against
-   `build_coverage_matrix.py`'s own, separately-coded traversal of the same
-   `Products_json` folder.
+4. **Product counts** — split into two deliberately separate mechanisms
+   (Corrective Task 2, 2026-12-02; see below): a dataset-size-agnostic
+   general check, and a dataset-specific regression check against the known
+   264-product dataset.
+
+### General vs. regression product-count validation (Corrective Task 2)
+
+The original Task 6 `check_product_counts()` hardcoded `KNOWN_TOTAL = 264`
+and `{base_oil: 181, additive_package: 78, additive_component: 5}` directly
+in the check — so it would fail on any future dataset with a different
+product count, even a perfectly valid one. That's now two separate
+functions:
+
+- **`check_product_inventory_general(products_root, class_row_counts=None)`**
+  — assumes nothing about product count. It:
+  - accounts for every `*.json` file under `products_root` exactly once
+    (grouped into a product, or named in a `group_by_product()` exception
+    — never neither, which would be silent data loss, and never both);
+  - reports every grouping exception by reason (unknown class folder, bad
+    path depth, invalid JSON, missing/non-integer tier, duplicate
+    product-tier) as an **informational** finding — present, not hidden,
+    but not itself a failure, since a dataset can legitimately contain a
+    handful of such files;
+  - flags any *grouped* class that isn't in `class_registry.json` (should
+    be impossible, since ungrouped unknown classes are already caught as
+    an exception — this is a second, defensive check);
+  - cross-checks `group_by_product()`'s per-class and total counts against
+    `build_coverage_matrix.py`'s own, separately-written traversal of the
+    *same* folder — this is the independent check the task asked for:
+    neither tool's count is used as the other's "expected" value, so a bug
+    in `record_key.py` that incorrectly skips a product would show up as a
+    disagreement with `build_coverage_matrix.py`, not get rubber-stamped by
+    comparing the extractor to itself;
+  - optionally (pass `class_row_counts`, e.g. `{"base_oil": len(bo_rows)}`)
+    reconciles the wide-table row counts against the number of grouped
+    products that actually have a Tier 1 file (the one tier every class
+    needs before it produces a row) — a product correctly excluded for
+    lacking Tier 1 is not a mismatch; an unexplained row-count difference
+    is.
+  - This check passes on a 3-product synthetic tree exactly as it does on
+    the real 264-product one (`tests/test_validate_outputs.py::TestProductInventoryGeneral`)
+    — size-independence is asserted, not just assumed.
+
+- **`check_old_dataset_regression(products_root, manifest_path=None)`** —
+  dataset-*specific*. Loads
+  `config/dataset_manifests/old_audited_dataset.json`: the known dataset's
+  expected per-class counts, total, source-file count, the git commit it
+  was recorded at, and a content fingerprint
+  (`dataset_fingerprint()` — sha256 over every file's relative path +
+  content hash, sha256'd again; a Workstream-B-specific fingerprint,
+  independent of `tools/mandatory_properties/build_eligibility.py`'s own
+  `snapshot_sha256()`, which exists for a different purpose — CRLF-checkout
+  -exact eligibility tracking). If the fingerprint no longer matches, that's
+  reported as **informational** (`Products_json` itself changed since the
+  manifest was recorded — a fact to investigate, e.g. "did the teammate's
+  ingestion workstream touch this old dataset, or did Pipeline B code
+  change something it shouldn't"), kept separate from any count mismatch,
+  which is reported as a **failure** (Pipeline B regressed on data that, as
+  far as the fingerprint shows, hasn't changed).
+
+Both checks run in `run_validate.py` as 4a/4b; the overall report's
+PASS/FAIL only responds to `severity: "fail"` entries — an `"info"` entry
+(an expected exception, a changed fingerprint) is visible in the report but
+doesn't flip the result.
+
+**Adding a new dataset manifest**: for a *different* known dataset you want
+regression-protected (not the one at `config/dataset_manifests/old_audited_dataset.json`),
+add a new file in that directory with the same shape (`dataset_id`,
+`expected_counts`, `expected_total_products`, `expected_source_file_count`,
+`fingerprint` from `validate_outputs.dataset_fingerprint()`, and the commit/date
+it was recorded at) and pass its path to `check_old_dataset_regression(root, manifest_path=...)`.
+The general check needs no changes for this — it was never coupled to any
+specific dataset's size.
 
 All four were sanity-checked by deliberately injecting a wrong value/status
 into a copy of `property_long.csv` and confirming the relevant check
@@ -293,3 +377,83 @@ There is no code step 3 in `analysis/association_mining/` — `record_key.py`,
 their own. If the master roadmap's step 3 is something upstream of this
 module (e.g. Part A's JSON database itself), that's also a question for
 whoever holds the roadmap, not something inferable from this code.
+
+## Corrective Task 3 outputs (2026-12-02): strengthened source-to-table validation
+
+- **3.1 Long-table round trip, strengthened**: `check_long_table_roundtrip()`
+  now checks every standard value-object key (previously only
+  `value`/`status`/`unit`/`source`), plus the derived `value_kind_canonical`/
+  `unit_canonical` columns against their canonicalisation functions. Found
+  and fixed one real defect: `integration_flags` was written as Python's
+  `str(list)` repr, not JSON (see above). 0 mismatches on the real data
+  after the fix.
+- **3.2 Field-level validation coverage report**
+  (`run_validation_coverage_report.py` → `outputs/validation_coverage_report.{csv,md}`):
+  for every property in `config/properties.json`, reports whether its
+  wide-table column(s) actually exist (a missing expected column is
+  reported, never silently skipped) and whether `check_wide_matches_long()`
+  can validate it at all. Real result: 37/46 properties `validated`; 9
+  `present_but_unverified` (the `list`/`restriction_block` kind properties —
+  SAE grades, performance claims, treat_rate_matrix, ccs/mrv, the two
+  restriction blocks, required_co_components, published_formulations —
+  already documented as out of that check's scope in the Task 6 section
+  above); 0 `missing_expected_column`.
+- **3.3 Missing-status assessment** (`missing_status_classifier.py`,
+  `run_assess_missing_status.py` → `outputs/missing_status_register.csv`,
+  `outputs/missing_status_assessment.md`): classified all 1,308 status-less
+  `property_long.csv` rows via `config/missing_status_classification_rules.json`.
+  Result: 1,152 `legitimate_metadata_no_status_required` (identity/condition
+  scalars — e.g. `treat_rate_matrix.claim`, `mrv.test_temperature_c`,
+  `required_co_components.role` — that sit alongside a nested value object
+  whose own status already covers the measurement; verified against
+  `json_templates/` for every one of the 44 distinct field_paths involved)
+  and 156 `nested_list_blob_structural_no_single_status` (`published_formulations.ingredients`/`.results`,
+  the documented list-in-list blob case). **0 fell to `actual_missing_status_issue_candidate`**
+  — every status-less row on the real data was investigated and explained,
+  none left as an unresolved "maybe a bug."
+- **3.4 Original vs. final values**: re-verified, see above — policy
+  unchanged, validation strengthened.
+
+None of this required touching `Products_json/` or `json_templates/`.
+
+## Corrective Task 4 (2026-12-02): `run_data_preparation.py`, the approved automatic entry point
+
+`run_pipeline.py` chains steps 4→6→7→8→9→10 with no validation gate in
+between — the review correctly flagged this as unsafe to run
+automatically. **New, separate** script: `run_data_preparation.py`. It
+runs exactly: input discovery/schema checks → long-table generation → wide
+tables + supporting tables → **source-to-output validation (the critical
+gate)** → quality/exception reports — and nothing past that. It does not
+import or call `run_feature_engineering.py`, `run_similarity.py`,
+`run_compatibility.py`, `run_ranking.py`, or `run_association.py` at all;
+`run_pipeline.py` is untouched and still available (unmodified, its own
+tests still pass) for the full experimental chain, run manually.
+
+**Staging and promotion**: every stage writes to a temporary directory,
+never directly to `--output`. All validation runs against the staging
+outputs. Only if every check's `"fail"`-severity findings are empty does
+the script copy staging over `--output` ("promotion"); a failed run leaves
+`--output` byte-for-byte untouched (verified by a test that pre-seeds
+`--output` with a sentinel file, forces a validation failure, and asserts
+the sentinel survives unchanged) and prints the staging directory's path
+for inspection, exiting 1.
+
+**Check 4b (dataset regression) is opt-in, not automatic**: it's gated
+behind `--check-regression`, off by default. Running it unconditionally
+would have wrongly blocked promoting any dataset that isn't the specific
+264-product one the default manifest describes — exactly the kind of
+"hardcoded assumption" the Permanent Requirements section asks to avoid.
+Pass `--check-regression` when specifically re-running the known old
+dataset for Pipeline-B-regression protection (see Corrective Task 2
+above); a brand-new or differently-sized dataset runs through checks
+1/2/3/4a only.
+
+Reproducible commands:
+```
+python analysis/association_mining/run_data_preparation.py
+python analysis/association_mining/run_data_preparation.py --check-regression   # re-running the known old dataset
+python analysis/association_mining/run_data_preparation.py --json-input <new> --output <dir>  # a different dataset
+```
+Exit codes: `0` validated and promoted, `1` a critical check failed
+(nothing promoted), `2` a stage crashed before validation could run (e.g.
+input directory not found).

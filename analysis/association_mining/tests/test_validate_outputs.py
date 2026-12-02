@@ -100,6 +100,45 @@ class TestDetectsInjectedMismatch:
             for m in mismatches
         )
 
+    @pytest.mark.parametrize("column,corrupt", [
+        ("qualifier", "WRONG_QUALIFIER"), ("method", "WRONG_METHOD"),
+        ("calculation_note", "WRONG_NOTE"), ("basis", "WRONG_BASIS"),
+    ])
+    def test_roundtrip_catches_corruption_in_previously_unchecked_columns(self, tmp_path, column, corrupt):
+        """Corrective Task 3.1: the round trip used to check only value/status/
+        unit/source -- these columns (qualifier, method, calculation_note,
+        basis) are now also checked. Pick any row that actually has a non-null
+        value for the column, corrupt it, and confirm it's caught."""
+        from analysis.association_mining.long_table import build_long_table, LONG_TABLE_COLUMNS
+        rows = [dict(r) for r in build_long_table(PRODUCTS_ROOT)["rows"]]
+        target_idx = next(i for i, r in enumerate(rows) if r.get(column))
+        rows[target_idx][column] = corrupt
+
+        csv_path = tmp_path / "property_long.csv"
+        with csv_path.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=LONG_TABLE_COLUMNS, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(rows)
+
+        mismatches = vo.check_long_table_roundtrip(PRODUCTS_ROOT, csv_path)
+        assert any(m.get("column") == column and m.get("csv_value") == corrupt for m in mismatches)
+
+    def test_integration_flags_round_trips_as_valid_json(self, tmp_path):
+        """Regression test for the Python-repr-vs-JSON bug found in Task 3.1."""
+        from analysis.association_mining.long_table import build_long_table
+        (tmp_path / "Products_json" / "Base_oils_json" / "Sup" / "P1").mkdir(parents=True, exist_ok=True)
+        json_path = tmp_path / "Products_json" / "Base_oils_json" / "Sup" / "P1" / "t1.json"
+        json_path.write_text(json.dumps({
+            "material_class": "base_oil", "tier": 1, "tier_label": "x", "record_id": "P1",
+            "fields": {"kv40": {"value": 1.0, "status": "Reported", "unit": "cSt",
+                                "integration_flags": ["a", "b"],
+                                "source": {"file": None, "page": None, "revision_date": None}}},
+            "conflicts": [],
+        }), encoding="utf-8")
+        result = build_long_table(tmp_path / "Products_json")
+        row = next(r for r in result["rows"] if r["field_path"] == "kv40")
+        assert json.loads(row["integration_flags"]) == ["a", "b"]
+
     def test_status_count_catches_flipped_status(self, tmp_path):
         from analysis.association_mining.long_table import build_long_table, LONG_TABLE_COLUMNS
         result = build_long_table(PRODUCTS_ROOT)
@@ -123,23 +162,93 @@ class TestDetectsInjectedMismatch:
 
 
 # ---------------------------------------------------------------------------
-# Product counts
+# Check 4a: general product inventory (dataset-size-agnostic)
 # ---------------------------------------------------------------------------
 
-class TestProductCounts:
-    def test_mismatched_fake_tree_is_flagged(self, tmp_path):
+class TestProductInventoryGeneral:
+    def test_clean_small_tree_passes_regardless_of_count(self, tmp_path):
+        """Corrective Task 2 deliverable: a dataset with a DIFFERENT product
+        count than the known 264 must pass general validation cleanly."""
+        root = tmp_path / "Products_json"
+        for i in range(3):
+            _write(root / "Base_oils_json" / "Sup" / f"B{i}" / "t1.json", {
+                "material_class": "base_oil", "tier": 1, "fields": {}, "conflicts": [], "record_id": f"B{i}",
+            })
+        _write(root / "Additive_packages_json" / "Sup" / "A1" / "t1.json", {
+            "material_class": "additive_package", "tier": 1, "fields": {}, "conflicts": [], "record_id": "A1",
+        })
+        mismatches = vo.check_product_inventory_general(root)
+        assert mismatches == []
+
+    def test_unknown_class_folder_is_reported_not_silent(self, tmp_path):
+        root = tmp_path / "Products_json"
+        _write(root / "Mystery_json" / "Sup" / "X1" / "t1.json", {
+            "material_class": "mystery", "tier": 1, "fields": {}, "conflicts": [], "record_id": "X1",
+        })
+        mismatches = vo.check_product_inventory_general(root)
+        assert any(m["check"] == "exceptions_present" and m["reason"] == "unknown_class_folder" for m in mismatches)
+        # informational only -- an expected, reported exception doesn't fail the check
+        assert all(m.get("severity") != "fail" for m in mismatches)
+
+    def test_wide_table_row_count_mismatch_is_flagged(self, tmp_path):
         root = tmp_path / "Products_json"
         _write(root / "Base_oils_json" / "Sup" / "B1" / "t1.json", {
             "material_class": "base_oil", "tier": 1, "fields": {}, "conflicts": [], "record_id": "B1",
         })
-        mismatches = vo.check_product_counts(root)
-        assert any(m["check"] == "known_count" and m["material_class"] == "base_oil" for m in mismatches)
-        assert any(m["check"] == "known_total" for m in mismatches)
+        # Claim 2 rows were produced when grouping only supports 1 -- must be flagged.
+        mismatches = vo.check_product_inventory_general(root, class_row_counts={"base_oil": 2})
+        assert any(m["check"] == "wide_table_row_count_mismatch" and m["severity"] == "fail" for m in mismatches)
+
+    def test_tier1_missing_product_excluded_from_extractable_count(self, tmp_path):
+        root = tmp_path / "Products_json"
+        _write(root / "Base_oils_json" / "Sup" / "B1" / "t2.json", {
+            "material_class": "base_oil", "tier": 2, "fields": {}, "conflicts": [], "record_id": "B1",
+        })
+        # Grouped (1 product) but has no Tier 1, so 0 rows is correct, not a mismatch.
+        mismatches = vo.check_product_inventory_general(root, class_row_counts={"base_oil": 0})
+        assert mismatches == []
 
     @pytest.mark.skipif(not PRODUCTS_ROOT.is_dir(), reason="Products_json not present")
-    def test_real_products_json_matches_known_counts(self):
-        mismatches = vo.check_product_counts(PRODUCTS_ROOT)
+    def test_real_products_json_passes_general_check(self):
+        mismatches = vo.check_product_inventory_general(PRODUCTS_ROOT)
         assert mismatches == []
+
+
+# ---------------------------------------------------------------------------
+# Check 4b: old-dataset regression (versioned manifest)
+# ---------------------------------------------------------------------------
+
+class TestOldDatasetRegression:
+    def test_missing_manifest_is_reported(self, tmp_path):
+        mismatches = vo.check_old_dataset_regression(PRODUCTS_ROOT, tmp_path / "nope.json")
+        assert mismatches == [{"check": "manifest_missing", "severity": "fail", "path": str(tmp_path / "nope.json")}]
+
+    def test_fake_manifest_with_wrong_counts_is_flagged(self, tmp_path):
+        root = tmp_path / "Products_json"
+        _write(root / "Base_oils_json" / "Sup" / "B1" / "t1.json", {
+            "material_class": "base_oil", "tier": 1, "fields": {}, "conflicts": [], "record_id": "B1",
+        })
+        manifest = tmp_path / "manifest.json"
+        manifest.write_text(json.dumps({
+            "fingerprint": "deadbeef",
+            "expected_counts": {"base_oil": 999},
+            "expected_total_products": 999,
+            "expected_source_file_count": 999,
+        }), encoding="utf-8")
+        mismatches = vo.check_old_dataset_regression(root, manifest)
+        assert any(m["check"] == "dataset_fingerprint_changed" and m["severity"] == "info" for m in mismatches)
+        assert any(m["check"] == "regression_count_mismatch" for m in mismatches)
+        assert any(m["check"] == "regression_total_mismatch" for m in mismatches)
+        assert any(m["check"] == "regression_file_count_mismatch" for m in mismatches)
+
+    @pytest.mark.skipif(not PRODUCTS_ROOT.is_dir(), reason="Products_json not present")
+    def test_real_dataset_matches_its_recorded_manifest(self):
+        mismatches = vo.check_old_dataset_regression(PRODUCTS_ROOT)
+        assert mismatches == []
+
+    @pytest.mark.skipif(not PRODUCTS_ROOT.is_dir(), reason="Products_json not present")
+    def test_fingerprint_is_reproducible(self):
+        assert vo.dataset_fingerprint(PRODUCTS_ROOT) == vo.dataset_fingerprint(PRODUCTS_ROOT)
 
 
 # ---------------------------------------------------------------------------

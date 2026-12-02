@@ -511,6 +511,12 @@ def build_all(products_root: pathlib.Path, config_dir: pathlib.Path | str | None
     ac_rows: list[dict] = []
     tr_rows: list[dict] = []
     bo_low_temp_rows: list[dict] = []
+    # Classes this function knows how to build a wide table for. A class
+    # grouped by record_key.py (generic, config-driven as of Task 3) but
+    # NOT in this set is reported below, not silently skipped -- a new
+    # class needs its own adapter here, but must never disappear unnoticed
+    # (Corrective Task 5, 2026-12-02).
+    SUPPORTED_WIDE_TABLE_CLASSES = {"base_oil", "additive_package", "additive_component"}
 
     for key, group in sorted(groups.items(), key=lambda kv: str(kv[0])):
         try:
@@ -528,6 +534,15 @@ def build_all(products_root: pathlib.Path, config_dir: pathlib.Path | str | None
                 row = build_ac_features(group, properties.get("additive_component", []))
                 if row:
                     ac_rows.append(row)
+            else:
+                exceptions.append(GroupingException(
+                    file=str(key), reason="no_wide_table_adapter",
+                    details=f"material_class {key.material_class!r} is registered in "
+                            f"class_registry.json and grouped successfully (long-table "
+                            f"extraction works for it generically), but wide_tables.py has "
+                            f"no build_*_features() adapter for it yet -- it produces no row "
+                            f"in any wide table. Add one; do not rely on this being silent.",
+                ))
         except Exception as exc:
             exceptions.append(GroupingException(
                 file=str(key), reason="extraction_error", details=str(exc),

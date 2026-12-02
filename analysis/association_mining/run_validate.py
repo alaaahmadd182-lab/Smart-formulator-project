@@ -5,13 +5,20 @@ Usage:
     python analysis/association_mining/run_validate.py
     python analysis/association_mining/run_validate.py --input Products_json --output analysis/association_mining/outputs
 
-Runs the four checks in validate_outputs.py against the already-generated
+Runs the checks in validate_outputs.py against the already-generated
 CSVs in --output (run run_extraction.py and run_long_table.py first if
 they're stale) and writes a pass/fail report with every mismatch found.
 Never edits Products_json or any generated CSV to make a check pass.
+
+Check 4 is split into 4a (general, dataset-size-agnostic) and 4b (the old
+264-product dataset's regression manifest) -- see validate_outputs.py's
+module docstring. An entry with severity 'info' (e.g. "N exceptions
+exist, reported for visibility") does not fail the overall report; only
+severity 'fail' entries do.
 """
 
 import argparse
+import csv
 import pathlib
 import sys
 
@@ -57,14 +64,23 @@ def main(argv: list[str] | None = None) -> int:
     print("Running Check 3: status counts ...")
     c3 = vo.check_status_counts(root, out_dir / "property_long.csv")
 
-    print("Running Check 4: product counts ...")
-    c4 = vo.check_product_counts(root)
+    print("Running Check 4a: general product inventory (dataset-size-agnostic) ...")
+    class_row_counts = {}
+    for cls, fname in (("base_oil", "bo_features.csv"), ("additive_package", "ap_features.csv"),
+                       ("additive_component", "ac_features.csv")):
+        with (out_dir / fname).open(newline="", encoding="utf-8") as fh:
+            class_row_counts[cls] = sum(1 for _ in csv.DictReader(fh))
+    c4a = vo.check_product_inventory_general(root, class_row_counts)
+
+    print("Running Check 4b: old-dataset regression (versioned manifest) ...")
+    c4b = vo.check_old_dataset_regression(root)
 
     checks = [
         ("1. Long-table round trip (value/status/unit/source vs. source JSON)", c1),
         ("2. Wide-table cells vs. long-table rows", c2),
         ("3. Status counts (long table vs. direct Products_json count)", c3),
-        ("4. Product counts (group_by_product vs. known 264 vs. build_coverage_matrix.py)", c4),
+        ("4a. General product inventory (dataset-size-agnostic)", c4a),
+        ("4b. Old-dataset regression (config/dataset_manifests/old_audited_dataset.json)", c4b),
     ]
 
     lines = ["# Pipeline B output validation report", ""]
@@ -72,16 +88,21 @@ def main(argv: list[str] | None = None) -> int:
     lines.append("")
     all_passed = True
     for title, mismatches in checks:
-        status = "PASS" if not mismatches else f"FAIL ({len(mismatches)} mismatch(es))"
-        if mismatches:
+        failing = [m for m in mismatches if m.get("severity", "fail") == "fail"]
+        info = [m for m in mismatches if m.get("severity") == "info"]
+        status = "PASS" if not failing else f"FAIL ({len(failing)} failing mismatch(es))"
+        if failing:
             all_passed = False
         lines.append(f"## {title}")
-        lines.append(f"**{status}**")
+        lines.append(f"**{status}**" + (f"  ({len(info)} informational note(s))" if info else ""))
         lines.append("")
-        if mismatches:
-            lines.append("Mismatches (nothing was changed to make this pass):")
-            lines.extend(_render_mismatches(mismatches))
-        else:
+        if failing:
+            lines.append("Failing mismatches (nothing was changed to make this pass):")
+            lines.extend(_render_mismatches(failing))
+        if info:
+            lines.append("Informational (does not affect PASS/FAIL):")
+            lines.extend(_render_mismatches(info))
+        if not failing and not info:
             lines.append("No mismatches found.")
         lines.append("")
 
